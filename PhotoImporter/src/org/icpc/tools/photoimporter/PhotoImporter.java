@@ -19,7 +19,7 @@ public final class PhotoImporter {
 	private PhotoImporter() { }
 
 	private static final Set<String> VALUES = Set.of("--data", "--cds", "--user", "--password", "--catalog",
-			"--id", "--source", "--max-width", "--max-height", "--sources", "--period");
+			"--id", "--source", "--profile", "--flickr-key", "--tag", "--max-width", "--max-height", "--sources", "--period");
 
 	public static void main(String[] args) throws Exception {
 		run(args, System.out);
@@ -70,12 +70,14 @@ public final class PhotoImporter {
 			throw new IllegalArgumentException("Import IDs may contain letters, digits, underscores and hyphens");
 		}
 		String catalog = catalog(options.getOrDefault("--catalog", "photos"));
+		String profile = PhotoConfig.profile(options.get("--profile"));
 		for (String limit : List.of("--max-width", "--max-height")) {
 			if (options.containsKey(limit) && Integer.parseInt(options.get(limit)) < 0) {
 				throw new IllegalArgumentException("Size limits must be non-negative; zero removes a limit");
 			}
 		}
-		boolean edit = options.keySet().stream().anyMatch(Set.of("--source", "--max-width", "--max-height")::contains);
+		boolean edit = options.keySet().stream().anyMatch(Set.of("--source", "--tag", "--max-width", "--max-height")::contains)
+				|| id != null && options.containsKey("--profile");
 		if (edit && id == null) {
 			throw new IllegalArgumentException("Use --id when configuring an import");
 		}
@@ -109,6 +111,10 @@ public final class PhotoImporter {
 			PhotoConfig.writePrivate(new File(data, "connection.json"), connection);
 			out.println("Saved CDS connection: " + new File(data, "connection.json"));
 		}
+		if (options.containsKey("--flickr-key")) {
+			PhotoConfig.credential(data, profile, options.get("--flickr-key"));
+			out.println("Saved key profile " + profile + ": " + new File(data, "credentials.json"));
+		}
 		if (options.containsKey("--sources")) {
 			JsonObject definitions = PhotoSources.definitions(PhotoMetadata.readObject(new File(options.get("--sources"))));
 			PhotoSources.parse(definitions);
@@ -134,11 +140,18 @@ public final class PhotoImporter {
 			}
 			if (options.containsKey("--source")) {
 				String uri = options.get("--source");
-				if (!uri.matches("^[A-Za-z][A-Za-z0-9+.-]*:.*") || uri.matches("^[A-Za-z]:[\\\\/].*")) {
+				if (!uri.matches("(?i)^(file:|flickr:|https?:).*")) {
 					uri = Path.of(uri).toAbsolutePath().toUri().toString();
 				}
 				PhotoSourceRegistry.create(uri, null, null);
 				source.put("source", uri);
+			}
+			boolean local = source.getString("source").startsWith("file:");
+			if (local || options.containsKey("--profile") || source.getString("credentialProfile") == null) {
+				source.put("credentialProfile", local ? null : profile);
+			}
+			if (options.containsKey("--tag")) {
+				source.put("tag", options.get("--tag").isBlank() ? null : options.get("--tag"));
 			}
 			for (String dimension : List.of("width", "height")) {
 				String option = "--max-" + dimension;
@@ -153,7 +166,7 @@ public final class PhotoImporter {
 			out.println("Saved import on CDS: " + catalog + "/" + id);
 		}
 		if (runs.isEmpty()) {
-			if (!connectionChanged && !edit && !options.containsKey("--sources")) {
+			if (!connectionChanged && !edit && !options.containsKey("--sources") && !options.containsKey("--flickr-key")) {
 				show(data, connection, cds, out);
 			}
 			return;
@@ -178,7 +191,7 @@ public final class PhotoImporter {
 		try {
 			do {
 				try {
-					if (!importOnce(cds, targetData, runs, options.containsKey("--catalog") ? catalog : null, out)) {
+					if (!importOnce(cds, data, targetData, runs, options.containsKey("--catalog") ? catalog : null, out)) {
 						throw new IOException("One or more photo imports failed");
 					}
 				} catch (IOException e) {
@@ -201,7 +214,7 @@ public final class PhotoImporter {
 		}
 	}
 
-	private static boolean importOnce(CDSPhotoClient cds, File data, List<String> selected,
+	private static boolean importOnce(CDSPhotoClient cds, File credentials, File data, List<String> selected,
 			String onlyCatalog, PrintStream out) throws IOException {
 		Map<String, PhotoSources.Source> imports = new LinkedHashMap<>();
 		for (String catalog : cds.catalogs()) {
@@ -222,13 +235,18 @@ public final class PhotoImporter {
 				chosen.put(match, imports.get(match));
 			}
 		}
+		Map<String, String> keys = PhotoSources.readCredentials(credentials);
 		boolean success = true;
 		for (Map.Entry<String, PhotoSources.Source> entry : chosen.entrySet()) {
 			PhotoSync.checkCancelled();
 			String catalog = entry.getKey().split("/", 2)[0];
 			PhotoSources.Source definition = entry.getValue();
 			try {
-				PhotoSource source = PhotoSourceRegistry.create(definition.uri, null, definition.tag);
+				String key = keys.get(definition.credentialProfile);
+				if (!definition.uri.startsWith("file:") && key == null) {
+					throw new IOException("Missing credential profile: " + definition.credentialProfile);
+				}
+				PhotoSource source = PhotoSourceRegistry.create(definition.uri, key, definition.tag);
 				File cache = new File(data, "cache/" + catalog);
 				CatalogPublisher publisher = new CatalogPublisher(cds, catalog, definition.id);
 				PhotoSync.Result result = new PhotoSync(publisher)
@@ -247,6 +265,11 @@ public final class PhotoImporter {
 
 	private static void show(File data, JsonObject connection, CDSPhotoClient cds, PrintStream out) throws IOException {
 		out.println("Connection (private): " + new File(data, "connection.json"));
+		out.println("Credentials (private): " + new File(data, "credentials.json"));
+		Set<String> profiles = PhotoSources.readCredentials(data).keySet();
+		for (String name : profiles.stream().sorted().toList()) {
+			out.println("  Key profile " + name + ": configured");
+		}
 		if (cds == null) {
 			out.println("No CDS configured. Use --cds URL --user USER --password PASSWORD.");
 			return;
@@ -260,6 +283,7 @@ public final class PhotoImporter {
 				out.println("  CDS config file: present/" + catalog + "/photo-sources.json");
 				for (PhotoSources.Source source : PhotoSources.parse(cds.sources(catalog)).sources) {
 					out.println("  " + catalog + "/" + source.id + " <- " + source.uri
+							+ (source.credentialProfile == null ? "" : " [" + source.credentialProfile + (profiles.contains(source.credentialProfile) ? ": configured]" : ": missing]"))
 							+ " maxWidth=" + source.maxWidth + " maxHeight=" + source.maxHeight
 							+ (source.tag == null ? "" : " tag=" + source.tag));
 				}
@@ -282,7 +306,8 @@ public final class PhotoImporter {
 		out.println("  --data DIRECTORY                 Private configuration and cache (default photo-importer)");
 		out.println("  --cds URL --user USER --password PASSWORD   Save the CDS connection");
 		out.println("  --insecure-cds | --secure-cds     Save CDS TLS preference; source TLS is unchanged");
-		out.println("  --id ID --source URL_OR_PATH [--catalog NAME]");
+		out.println("  --flickr-key KEY [--profile ID]   Save a key (default flickr/default)");
+		out.println("  --id ID --source URL_OR_PATH [--catalog NAME] [--profile ID] [--tag TAG]");
 		out.println("  --max-width PIXELS --max-height PIXELS      Save limits; zero removes a limit");
 		out.println("  --sources FILE [--catalog NAME]  Install shared definitions on CDS");
 		out.println("  --run [ID|CATALOG/ID|all]         Run selected imports once; repeat for several");

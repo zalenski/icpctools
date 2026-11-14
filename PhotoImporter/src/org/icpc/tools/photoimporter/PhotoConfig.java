@@ -13,7 +13,7 @@ import org.icpc.tools.contest.model.feed.JSONParser.JsonObject;
 import org.icpc.tools.contest.model.feed.JSONWriter;
 import org.icpc.tools.contest.model.photos.PhotoMetadata;
 
-/** Private connection settings for the standalone importer. */
+/** Private connection and key settings shared by the CLI and web launcher. */
 final class PhotoConfig {
 	private PhotoConfig() { }
 
@@ -28,6 +28,32 @@ final class PhotoConfig {
 			return data;
 		}
 		return new File(data, "targets/" + UUID.nameUUIDFromBytes(cds.target().toString().getBytes(StandardCharsets.UTF_8)));
+	}
+
+	static String profile(String name) {
+		String profile = name == null ? PhotoSources.DEFAULT_PROFILE : name.startsWith("flickr/") ? name : "flickr/" + name;
+		if (!profile.matches("flickr/[A-Za-z0-9_-]+")) {
+			throw new IllegalArgumentException("Expected a profile such as flickr/default");
+		}
+		return profile;
+	}
+
+	static void credential(File data, String name, String key) throws IOException {
+		name = profile(name);
+		File file = new File(data, PhotoSources.CREDENTIALS_FILE);
+		JsonObject root = file.isFile() ? PhotoSources.copyExcept(PhotoMetadata.readObject(file)) : new JsonObject();
+		JsonObject profiles = root.getJsonObject("profiles");
+		profiles = profiles == null ? new JsonObject() : PhotoSources.copyExcept(profiles, name);
+		if (key != null) {
+			if (key.isBlank()) {
+				throw new IllegalArgumentException("Flickr key must not be empty");
+			}
+			JsonObject entry = new JsonObject();
+			entry.put("apiKey", key);
+			profiles.put(name, entry);
+		}
+		root.put("profiles", profiles);
+		writePrivate(file, root);
 	}
 
 	static void writePrivate(File file, JsonObject object) throws IOException {

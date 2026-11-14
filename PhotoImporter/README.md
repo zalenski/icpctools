@@ -1,6 +1,6 @@
 # Photo importer
 
-Import local files into CDS photo catalogs from a standalone CLI.
+Import Flickr albums or local files into CDS photo catalogs from a standalone CLI.
 Source credentials, originals and image processing stay on the importer machine;
 CDS stores display images and metadata through an authenticated HTTP API.
 Standard distribution/container integration remains a later step.
@@ -24,11 +24,30 @@ trusted certificate; `--secure-cds` restores normal certificate checking in save
 settings. Source TLS validation is unchanged. The positional alternative
 `CDS_URL USER PASSWORD` is also accepted and saved.
 
+Then save a Flickr key, configure an import, and run it:
+
+```sh
+java -cp 'PhotoImporter/staging/*' org.icpc.tools.photoimporter.PhotoImporter --flickr-key YOUR_KEY
+java -cp 'PhotoImporter/staging/*' org.icpc.tools.photoimporter.PhotoImporter \
+  --id team-photos --source flickr://album/ALBUM_ID --catalog teams --max-width 1920
+java -cp 'PhotoImporter/staging/*' org.icpc.tools.photoimporter.PhotoImporter --run team-photos
+```
+
+A normal Flickr album/set URL works too. `--tag 'event$Team Photos'` filters an
+album. Keys can be saved before configuring or contacting CDS. Create a Flickr
+key at [Flickr's app setup page](https://www.flickr.com/services/apps/create/).
+
 Configuration arguments always save their changes. Setup never starts imports;
 `--run` does. You may combine setup and execution in one command. With no options,
-the CLI lists configuration, local file paths and remote
-CDS definition locations, without printing passwords. If CDS is
+the CLI lists configuration, key-profile IDs/status, local file paths and remote
+CDS definition locations, without printing key values or passwords. If CDS is
 unavailable, local settings are still shown.
+
+`--profile NAME` selects a named key when saving credentials or configuring an
+import. A short name such as `other` means `flickr/other`; omission uses
+`flickr/default`. Editing an existing import preserves its profile unless an
+explicit replacement is supplied. Import IDs are stable ownership identifiers;
+keep the same ID when editing an album, filter or size limit.
 
 Catalog `teams` means the CDS folder `photos-teams`. Omit `--catalog` when creating
 an import to use `photos`, the default catalog. Editing a named catalog requires
@@ -64,16 +83,16 @@ catalog. Without a period each command makes one pass and exits:
 
 ```sh
 java -cp 'PhotoImporter/staging/*' org.icpc.tools.photoimporter.PhotoImporter \
-  --run photos-teams/local --period 300
+  --run photos-teams/team-photos --period 300
 ```
 
 `--period` requires `--run`, has a minimum of 15 seconds and is never saved. The
 next pass starts after the previous pass finishes and the period elapses. Failed
 periodic passes are reported and retried; a failed single pass exits with an
 error. Ctrl+C interrupts HTTP; completed uploads remain available on CDS. Image processing
-may finish before stopping. Definitions are reloaded each pass.
+may finish before stopping. Definitions and key profiles are reloaded each pass.
 
-The data directory contains private `connection.json`.
+The data directory contains private `connection.json` and `credentials.json`.
 Import definitions stay on CDS in `present/photos[-name]/photo-sources.json`,
 without scheduling or activation flags. `--sources FILE [--catalog NAME]` installs
 such a file. Legacy `enabled`/`refreshSeconds` fields are ignored and removed when
@@ -82,9 +101,9 @@ own photos, and manually placed files are preserved.
 
 Target-specific `originals/` and `cache/` live under `targets/<target-id>/`.
 Matching data from older CLI versions with a root `state.json` is reused.
-Local-file originals are read in place.
+Downloaded Flickr originals stay local; local-file originals are read in place.
 Scaled images are temporary and removed after each upload attempt. A failed upload
-is retried by preparing the source image again.
+can be retried using the saved original, but scaling is repeated.
 
 Each pass lists the source and compares its photos with the CDS index. Unchanged
 photos are skipped, even without a local cache. Changed titles, owners and licenses
@@ -92,6 +111,9 @@ can be updated without transferring image bytes. Missing photos are pruned only
 after a complete pass without errors; an unavailable source or interrupted scan
 preserves existing CDS photos.
 
+Downloaded originals have an `originals-index.json` in their originals directory.
+Each entry contains only `importId`, `photoId`, `originalUrl`, `file` and `fetchTime`.
+It records the cached original independently of whether its upload succeeded.
 CDS receives identity, display filename/dimensions, the fetch/preparation timestamp
 and optional string metadata containing provenance, descriptive information and
 size limits (`maxSize`, for example `1920x1080`). The settings string is compared

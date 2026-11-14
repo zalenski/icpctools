@@ -13,6 +13,25 @@ import org.junit.Test;
 
 public class ImportedPhotoTest {
 	@Test
+	public void originalIndexOnlyStoresTheDownloadedVersionAndItsLocalFile() throws Exception {
+		File folder = Files.createTempDirectory("photo-original-index").toFile();
+		try {
+			OriginalPhoto original = new OriginalPhoto("teams", "1", "https://example/photo.png", "original.png", 42L);
+			OriginalPhoto.writeIndex(folder, List.of(original));
+			assertEquals(List.of(original), OriginalPhoto.readIndex(folder));
+			var root = PhotoMetadata.readObject(new File(folder, OriginalPhoto.INDEX_NAME));
+			var entry = (org.icpc.tools.contest.model.feed.JSONParser.JsonObject) root.getArray("originals")[0];
+			assertEquals(5, entry.props.size());
+			assertFalse(entry.containsKey("width"));
+			assertFalse(entry.containsKey("title"));
+			assertTrue(OriginalPhoto.readIndex(new File(folder, "missing")).isEmpty());
+		} finally {
+			Files.deleteIfExists(new File(folder, OriginalPhoto.INDEX_NAME).toPath());
+			Files.delete(folder.toPath());
+		}
+	}
+
+	@Test
 	public void publicationKeepsDescriptiveMetadataAndSizeLimits() {
 		ImportedPhoto photo = new ImportedPhoto("flickr", "flickr://album/42", "1", "Say \"hi\" åäö",
 				"Photographer", "4", "https://example/photo.png", 42L, "display.png", 800, 400, 800, 600, "teams");

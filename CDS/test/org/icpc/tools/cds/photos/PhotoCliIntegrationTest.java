@@ -31,6 +31,10 @@ public class PhotoCliIntegrationTest {
 		Path work = Files.createTempDirectory("photo-cli-setup");
 		Path data = work.resolve("data");
 		try (PhotoApiTestServer cds = new PhotoApiTestServer(work.resolve("cds").toFile())) {
+			String output = cli(data, "--flickr-key", "private-default-key");
+			assertFalse(output.contains("private-default-key"));
+			assertEquals("private-default-key", PhotoMetadata.readObject(data.resolve("credentials.json").toFile())
+					.getJsonObject("profiles").getJsonObject("flickr/default").getString("apiKey"));
 			cli(data, "--cds", cds.uri().toString(), "--user", "admin", "--password", "password");
 			Path input = work.resolve("input.png");
 			assertTrue(ImageIO.write(new BufferedImage(40, 20, BufferedImage.TYPE_INT_RGB), "png", input.toFile()));
@@ -41,8 +45,9 @@ public class PhotoCliIntegrationTest {
 			JsonObject source = (JsonObject) saved.getArray("sources")[0];
 			assertFalse(source.containsKey("enabled"));
 			assertNull(source.getString("credentialProfile"));
-			String output = cli(data);
+			output = cli(data);
 			assertTrue(output.contains("connection.json"));
+			assertTrue(output.contains("credentials.json"));
 			assertTrue(output.contains("/api/photos/catalogs/photos-teams/sources"));
 			assertTrue(output.contains("photos-teams/local"));
 			assertFalse(output.contains("private-default-key"));
@@ -62,6 +67,31 @@ public class PhotoCliIntegrationTest {
 		}
 	}
 
+	@Test
+	public void profilesDefaultExplicitSelectionAndEditsPreserveTheChosenKey() throws Exception {
+		Path work = Files.createTempDirectory("photo-cli-profiles");
+		Path data = work.resolve("data");
+		try (PhotoApiTestServer cds = new PhotoApiTestServer(work.resolve("cds").toFile())) {
+			cli(data, "--flickr-key", "default-key");
+			cli(data, "--flickr-key", "other-key", "--profile", "other");
+			assertEquals(2, PhotoMetadata.readObject(data.resolve("credentials.json").toFile())
+					.getJsonObject("profiles").props.size());
+			cli(data, "--cds", cds.uri().toString(), "--user", "admin", "--password", "password",
+					"--id", "album", "--source", "flickr://album/42", "--profile", "other");
+			cli(data, "--id", "album", "--max-width", "800");
+			JsonObject album = (JsonObject) cds.store.sources("photos").getArray("sources")[0];
+			assertEquals("flickr/other", album.getString("credentialProfile"));
+			assertEquals(800, album.getInt("maxWidth"));
+			cli(data, "--id", "second", "--source", "flickr://album/43");
+			JsonObject second = (JsonObject) cds.store.sources("photos").getArray("sources")[1];
+			assertEquals("flickr/default", second.getString("credentialProfile"));
+			cli(data, "--id", "album", "--max-width", "0");
+			album = (JsonObject) cds.store.sources("photos").getArray("sources")[0];
+			assertTrue(album.get("maxWidth") == null || "null".equals(album.get("maxWidth")));
+		} finally {
+			delete(work);
+		}
+	}
 
 	@Test
 	public void inspectionWorksWithoutAConnectionAndWhenCdsIsUnavailable() throws Exception {
@@ -124,12 +154,12 @@ public class PhotoCliIntegrationTest {
 		Path work = Files.createTempDirectory("photo-cli-invalid");
 		try {
 			try {
-				cli(work, "--cds", "http://localhost:1", "--period", "30");
+				cli(work, "--flickr-key", "do-not-save", "--period", "30");
 				fail("A period must require --run");
 			} catch (IllegalArgumentException expected) {
 				assertTrue(expected.getMessage().contains("--run"));
 			}
-			assertFalse(Files.exists(work.resolve("connection.json")));
+			assertFalse(Files.exists(work.resolve("credentials.json")));
 		} finally {
 			delete(work);
 		}

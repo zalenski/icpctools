@@ -20,6 +20,7 @@ import org.icpc.tools.contest.model.feed.JSONParser.JsonObject;
 public final class PhotoSources {
 	public static final String FILE_NAME = "photo-sources.json";
 	public static final String CREDENTIALS_FILE = "credentials.json";
+	public static final String DEFAULT_PROFILE = "flickr/default";
 
 	public static final class Source {
 		public final String id;
@@ -35,7 +36,8 @@ public final class PhotoSources {
 				throw new IOException("Import IDs may contain letters, digits, underscores and hyphens");
 			}
 			uri = required(obj, "source");
-			credentialProfile = uri.startsWith("file:") ? null : text(obj, "credentialProfile");
+			String profile = text(obj, "credentialProfile");
+			credentialProfile = uri.startsWith("file:") ? null : profile == null ? DEFAULT_PROFILE : profile;
 			tag = text(obj, "tag");
 			maxWidth = dimension(obj, defaults, "maxWidth");
 			maxHeight = dimension(obj, defaults, "maxHeight");
@@ -125,6 +127,26 @@ public final class PhotoSources {
 			}
 		}
 		return result;
+	}
+
+	public static Map<String, String> readCredentials(File configFolder) throws IOException {
+		File file = new File(configFolder, CREDENTIALS_FILE);
+		if (!file.isFile()) {
+			return Collections.emptyMap();
+		}
+		JsonObject profiles = readObject(file).getJsonObject("profiles");
+		if (profiles == null) {
+			throw new IOException("Missing profiles object in credentials.json");
+		}
+		Map<String, String> keys = new HashMap<>();
+		for (String name : profiles.props.keySet()) {
+			JsonObject profile = profiles.getJsonObject(name);
+			if (profile == null) {
+				throw new IOException("Invalid credential profile");
+			}
+			keys.put(name, required(profile, "apiKey"));
+		}
+		return keys;
 	}
 
 	private static JsonObject readObject(File file) throws IOException {

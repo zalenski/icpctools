@@ -5,7 +5,8 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Picks a {@link PhotoSource} from the URI scheme. Further schemes can register a factory here.
+ * Picks a {@link PhotoSource} from the URI scheme. Flickr is the first implementation; further
+ * schemes can register a factory here.
  */
 public final class PhotoSourceRegistry {
 	public interface Factory {
@@ -16,6 +17,15 @@ public final class PhotoSourceRegistry {
 	}
 
 	private static final Map<String, Factory> FACTORIES = new HashMap<>();
+
+	static {
+		register("flickr", new Factory() {
+			@Override
+			public PhotoSource create(String canonicalUri, String apiKey, String tag) {
+				return new FlickrPhotoSource(canonicalUri, apiKey, tag);
+			}
+		});
+	}
 
 	private PhotoSourceRegistry() {
 		// utility
@@ -36,11 +46,11 @@ public final class PhotoSourceRegistry {
 		if (uri != null && uri.startsWith("file:")) {
 			return new LocalPhotoSource(java.net.URI.create(uri));
 		}
-		java.net.URI parsed = java.net.URI.create(uri);
-		Factory factory = FACTORIES.get(parsed.getScheme());
+		PhotoSourceUris.Parsed parsed = PhotoSourceUris.parse(uri);
+		Factory factory = FACTORIES.get(parsed.scheme);
 		if (factory == null) {
-			throw new IllegalArgumentException("No photo source for scheme: " + parsed.getScheme());
+			throw new IllegalArgumentException("No photo source for scheme: " + parsed.scheme);
 		}
-		return factory.create(parsed.toString(), apiKey, tag);
+		return factory.create(parsed.canonicalUri, apiKey, tag);
 	}
 }
