@@ -56,3 +56,5 @@ an image upload is needed.
 
 Uploads allow up to 100 MiB per multipart file and 101 MiB per request. JSON parts
 and bodies are limited to 64 KiB.
+
+See [the CLI guide](README.md) for setup and import commands.

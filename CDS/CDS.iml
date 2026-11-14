@@ -21,6 +21,7 @@
     <orderEntry type="inheritedJdk" />
     <orderEntry type="sourceFolder" forTests="false" />
     <orderEntry type="module" module-name="ContestModel" />
+    <orderEntry type="module" module-name="PhotoImporter" scope="TEST" />
     <orderEntry type="module-library" scope="TEST">
       <library>
         <CLASSES><root url="file://$MODULE_DIR$/../lib" /></CLASSES>
