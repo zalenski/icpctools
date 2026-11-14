@@ -77,6 +77,8 @@ public class JSONWriter extends Writer {
 			w.write(nf.format(((Integer) value).intValue()));
 		else if (value instanceof Long)
 			w.write(nf.format(((Long) value).longValue()));
+		else if (value instanceof java.math.BigDecimal)
+			w.write(value.toString());
 		else if (value instanceof JsonObject)
 			writeObject((JsonObject) value);
 		else if (value instanceof Object[])
