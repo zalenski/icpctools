@@ -15,7 +15,7 @@ import org.icpc.tools.contest.model.feed.JSONParser;
 import org.icpc.tools.contest.model.feed.JSONParser.JsonObject;
 import org.icpc.tools.contest.model.photos.PhotoMetadata;
 import org.icpc.tools.photoimporter.CDSPhotoClient;
-import org.icpc.tools.photoimporter.PhotoImporter;
+import org.icpc.tools.photoimporter.PhotoSyncService;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
@@ -43,7 +43,9 @@ public class PhotoImportIntegrationTest {
 			File display = new File(config, "present/photos-test");
 			File manual = new File(display, "manual.jpg");
 			Files.writeString(manual.toPath(), "manual");
-			sync(client, data);
+			try (PhotoSyncService service = new PhotoSyncService(client, data)) {
+				service.tick();
+			}
 			List<PhotoMetadata> records = client.index("photos-test");
 			assertEquals(2, records.size());
 			for (PhotoMetadata metadata : records) {
@@ -55,7 +57,9 @@ public class PhotoImportIntegrationTest {
 			assertFalse(new File(config, "present/original-photos").exists());
 			assertFalse(new File(config, "originals").exists());
 			byte[] index = Files.readAllBytes(new File(display, PhotoMetadata.INDEX_NAME).toPath());
-			sync(client, data);
+			try (PhotoSyncService service = new PhotoSyncService(client, data)) {
+				service.tick();
+			}
 			assertTrue(Arrays.equals(index, Files.readAllBytes(new File(display, PhotoMetadata.INDEX_NAME).toPath())));
 			assertEquals(5, display.list().length); // Two photos, definitions, index and an untouched manual photo.
 		} finally {
@@ -75,7 +79,9 @@ public class PhotoImportIntegrationTest {
 			CDSPhotoClient client = new CDSPhotoClient(server.uri(), "admin", "password", false);
 			client.sources("photos-one", definition(source));
 			client.sources("photos-two", definition(source));
-			sync(client, data);
+			try (PhotoSyncService service = new PhotoSyncService(client, data)) {
+				service.tick();
+			}
 			assertEquals(1, client.index("photos-one").size());
 			assertEquals(1, client.index("photos-two").size());
 			assertFalse(new File(data, "originals/photos-one").exists());
@@ -83,16 +89,22 @@ public class PhotoImportIntegrationTest {
 
 			JsonObject updated = definition(source, 10);
 			client.sources("photos-one", updated);
-			sync(client, data);
+			try (PhotoSyncService service = new PhotoSyncService(client, data)) {
+				service.tick();
+			}
 			assertEquals(10, client.index("photos-one").get(0).width());
 			assertEquals(20, client.index("photos-two").get(0).width());
 
 			File moved = new File(work, "moved");
 			assertTrue(source.renameTo(moved));
-			sync(client, data);
+			try (PhotoSyncService service = new PhotoSyncService(client, data)) {
+				service.tick();
+			}
 			assertEquals(1, client.index("photos-one").size());
 			assertTrue(source.mkdirs());
-			sync(client, data);
+			try (PhotoSyncService service = new PhotoSyncService(client, data)) {
+				service.tick();
+			}
 			assertTrue(client.index("photos-one").isEmpty());
 			assertTrue(client.index("photos-two").isEmpty());
 		} finally {
@@ -162,17 +174,22 @@ public class PhotoImportIntegrationTest {
 		try (PhotoApiTestServer server = new PhotoApiTestServer(config)) {
 			CDSPhotoClient client = new CDSPhotoClient(server.uri(), "admin", "password", false);
 			client.sources("photos-test", definition(input, 100));
-			assertTrue(sync(client, data));
+			try (PhotoSyncService service = new PhotoSyncService(client, data)) {
+				assertTrue(service.tick());
+			}
 			PhotoMetadata original = client.index("photos-test").get(0);
 			File display = new File(config, "present/photos-test/" + original.file());
-			File cached = new File(data, "targets/" + java.util.UUID.nameUUIDFromBytes(client.target().toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)) + "/cache/photos-test/" + original.file());
+			File cached = new File(data, "cache/photos-test/" + original.file());
 			java.nio.file.attribute.FileTime sentinel = java.nio.file.attribute.FileTime.fromMillis(1000);
 			Files.setLastModifiedTime(display.toPath(), sentinel);
 			assertFalse(cached.exists());
 			java.util.concurrent.atomic.AtomicInteger uploads = new java.util.concurrent.atomic.AtomicInteger();
 			server.beforeUpload = uploads::incrementAndGet;
 			client.sources("photos-test", definition(input, 200));
-			assertTrue(sync(client, data));
+			try (PhotoSyncService service = new PhotoSyncService(client, data)) {
+				assertTrue(service.tick());
+				assertEquals(0, service.status().get(0).uploaded());
+			}
 			PhotoMetadata updated = client.index("photos-test").get(0);
 			assertFalse(updated.toJson().containsKey("maxWidth"));
 			assertEquals("200x", updated.metadata().get("maxSize"));
@@ -183,7 +200,9 @@ public class PhotoImportIntegrationTest {
 			assertEquals(0, uploads.get());
 			// A changed output really is reprocessed and uploaded.
 			client.sources("photos-test", definition(input, 20));
-			assertTrue(sync(client, data));
+			try (PhotoSyncService service = new PhotoSyncService(client, data)) {
+				assertTrue(service.tick());
+			}
 			assertEquals(1, uploads.get());
 			assertEquals(20, ImageIO.read(display).getWidth());
 			// A missing server file must not turn a metadata update into a phantom success.
@@ -194,21 +213,13 @@ public class PhotoImportIntegrationTest {
 			JsonObject heightLimited = definition(input, 30);
 			((JsonObject) heightLimited.getArray("sources")[0]).put("maxHeight", 10);
 			client.sources("photos-test", heightLimited);
-			assertTrue(sync(client, data));
+			try (PhotoSyncService service = new PhotoSyncService(client, data)) {
+				assertTrue(service.tick());
+			}
 			assertEquals(2, uploads.get());
 			assertEquals(20, ImageIO.read(display).getWidth());
 		} finally {
 			deleteTree(work);
-		}
-	}
-
-	private static boolean sync(CDSPhotoClient client, File data) throws Exception {
-		try {
-			PhotoImporter.main(new String[] { "--data", data.toString(), "--cds", client.target().toString(),
-					"--user", "admin", "--password", "password", "--run", "all" });
-			return true;
-		} catch (IOException e) {
-			return false;
 		}
 	}
 
