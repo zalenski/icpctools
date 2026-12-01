@@ -7,6 +7,7 @@ import java.awt.RenderingHints;
 import java.awt.geom.Point2D;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.regex.Pattern;
@@ -109,12 +110,12 @@ public class PhotoPresentation extends Presentation {
 			discardImages();
 			filenames = null;
 			num = 0;
-			// Reserve the listing before aboutToShow() can start a cache-only load.
-			runLoad(gen, directory, true);
+			// Reserve the initial load before aboutToShow() can start another one.
+			runLoad(gen, directory);
 		}
 	}
 
-	private void runLoad(final int gen, final String directory, final boolean fetchListing) {
+	private void runLoad(final int gen, final String directory) {
 		synchronized (images) {
 			if (!active || gen != generation) {
 				return;
@@ -129,9 +130,7 @@ public class PhotoPresentation extends Presentation {
 			@Override
 			public void run() {
 				try {
-					if (fetchListing) {
-						fetchListing(gen, directory);
-					}
+					fetchListing(gen, directory);
 					fillCache(gen, directory);
 				} finally {
 					synchronized (images) {
@@ -152,11 +151,16 @@ public class PhotoPresentation extends Presentation {
 			Trace.trace(Trace.ERROR, "Could not load " + directory + " contents: " + e.getMessage());
 		}
 		synchronized (images) {
-			if (!active || gen != generation) {
+			if (!active || gen != generation || names == null || Arrays.equals(filenames, names)) {
 				return;
 			}
+			// Refresh only the preload queue; the current photo and fade keep playing.
+			for (BufferedImage image : images) {
+				image.flush();
+				discardedImages++;
+			}
+			images.clear();
 			filenames = names;
-			num = 0;
 		}
 	}
 
@@ -227,7 +231,7 @@ public class PhotoPresentation extends Presentation {
 			gen = generation;
 			directory = directoryForCatalog(catalog);
 		}
-		runLoad(gen, directory, false);
+		runLoad(gen, directory);
 		return switched;
 	}
 

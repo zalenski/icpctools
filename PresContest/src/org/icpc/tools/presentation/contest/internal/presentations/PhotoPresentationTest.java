@@ -473,6 +473,21 @@ public class PhotoPresentationTest {
 		fail(message);
 	}
 
+	@Test
+	public void imageChangeRefreshesListingWithoutAnIndexFile() throws Exception {
+		ScriptedLoader loader = new ScriptedLoader();
+		loader.add("/presentation/photos", "first.png", 0x112233);
+		PhotoPresentation presentation = new PhotoPresentation();
+		presentation.setPhotoLoader(loader);
+		presentation.init();
+		waitUntil("initial preload", () -> !presentation.isLoading() && presentation.getCachedImageCount() > 0);
+		BufferedImage added = loader.add("/presentation/photos", "new.png", 0x445566);
+		presentation.aboutToShow();
+		waitUntil("new file preloaded", () -> !presentation.isLoading() && presentation.isShowing(added));
+		assertTrue(loader.listed.size() >= 2);
+		presentation.dispose();
+	}
+
 	private interface Check {
 		boolean ok() throws Exception;
 	}
