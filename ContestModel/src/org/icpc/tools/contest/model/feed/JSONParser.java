@@ -44,10 +44,7 @@ public class JSONParser {
 		}
 
 		public String getString(String key) {
-			String value = (String) props.get(key);
-			if (value == null)
-				return null;
-			return unescape(value);
+			return (String) props.get(key);
 		}
 
 		public Object[] getArray(String key) {
@@ -409,7 +406,7 @@ public class JSONParser {
 				c = val.charAt(i++);
 				if (c == 'u') {
 					// read the xxxx
-					String sx = val.substring(i, 4);
+					String sx = val.substring(i, i + 4);
 					sb.append((char) Integer.parseUnsignedInt(sx, 16));
 					i += 4;
 				} else {
