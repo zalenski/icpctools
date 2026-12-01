@@ -29,6 +29,8 @@ Choose `catalog:teams` in the Photos presentation. Local filenames are preserved
 - `--insecure-cds` permits a local self-signed CDS certificate. Source TLS
   verification is unchanged.
 
+The optional [web UI](WEB-UI.md) saves its own settings and offers a run-once button.
+
 See [API.md](API.md) for the HTTP API reference.
 
 ## Flickr
