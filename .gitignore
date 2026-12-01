@@ -15,3 +15,5 @@ SWTLauncher/lib-platform/*.jar
 !.idea/modules.xml
 !.idea/misc.xml
 !.idea/vcs.xml
+
+/photo-importer.properties

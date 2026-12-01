@@ -1,0 +1,40 @@
+# Photo importer
+
+Upload images from a local directory to a CDS photo catalog.
+Pass connection and source options on the command line.
+
+```sh
+java -cp 'PhotoImporter/staging/*' org.icpc.tools.photoimporter.PhotoImporter \
+  --cds https://localhost:8443 --user admin --password PASSWORD \
+  --source /absolute/path/to/photos --catalog teams --max-width 1920
+```
+
+A directory imports its immediate regular files; subdirectories are not scanned.
+A single file or `file:` URI also works. Unsupported files are skipped. Images
+are decoded and optionally scaled down on the importer, then uploaded one at a
+time. Temporary originals and display files are removed after the attempt.
+
+Catalog `teams` means `present/photos-teams`; the default is `present/photos`.
+Choose `catalog:teams` in the Photos presentation. Local filenames are preserved.
+
+- Identical bytes are reported as `unchanged`; they are not rewritten on CDS.
+- Different bytes with an existing filename are skipped (`exists`). Use
+  `--overwrite` to replace them atomically.
+- `--dry-run` prepares images and reports actions without changing CDS.
+- `--delete-other` lists destination files not in the successful import and asks
+  for confirmation. Use `--force` to confirm without a terminal. It affects all
+  other files in that catalog, regardless of how they arrived. Errors or an
+  interrupted import prevent deletion. With `--dry-run` it only lists candidates.
+- `--insecure-cds` permits a local self-signed CDS certificate. Source TLS
+  verification is unchanged.
+
+See [API.md](API.md) for the HTTP API reference.
+
+## Building
+
+Requires Java 17+:
+
+```sh
+ant -f ContestModel/build.xml jar
+ant -f PhotoImporter/build.xml jar
+```
