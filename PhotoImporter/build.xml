@@ -9,4 +9,12 @@
       <fileset dir="${contest.model}/staging" includes="contestModel.jar"/>
     </copy>
   </target>
+  <target name="web" depends="jar">
+    <exec executable="node" dir="ui" failonerror="true">
+      <arg value="node_modules/vite/bin/vite.js"/><arg value="build"/>
+    </exec>
+    <jar destfile="staging/${jar.name}.jar" update="true">
+      <zipfileset dir="ui/build" prefix="photo-ui"/>
+    </jar>
+  </target>
 </project>
