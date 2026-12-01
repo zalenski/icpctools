@@ -1,6 +1,6 @@
 # Photo importer
 
-Upload images from a local directory to a CDS photo catalog.
+Upload images from a local directory or Flickr album to a CDS photo catalog.
 Pass connection and source options on the command line.
 
 ```sh
@@ -29,6 +29,20 @@ Choose `catalog:teams` in the Photos presentation. Local filenames are preserved
   verification is unchanged.
 
 See [API.md](API.md) for the HTTP API reference.
+
+## Flickr
+
+```sh
+java -cp 'PhotoImporter/staging/*' org.icpc.tools.photoimporter.PhotoImporter \
+  --cds https://cds.example --user photos --password PASSWORD \
+  --source flickr://album/123456789 --flickr-key KEY --max-width 1920
+```
+
+A normal Flickr album URL also works. `--tag 'event$Team Photos'` filters Flickr's
+normalized tags. Originals (or the largest exposed images) are fetched on each
+run and discarded after processing. Stable `flickr-ID.ext` filenames make repeated
+imports use the same overwrite rules. Albums over 40 pages are rejected before
+uploading anything.
 
 ## Building
 
