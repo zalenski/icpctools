@@ -9,7 +9,7 @@
       <fileset dir="${contest.model}/staging" includes="contestModel.jar"/>
     </copy>
   </target>
-  <target name="dist" depends="jar,version">
+  <target name="dist" depends="web,version">
     <mkdir dir="../dist"/>
     <property name="zip.path" value="../dist/${jar.name}-${version}.${build.number}.zip"/>
     <zip destfile="${zip.path}">
@@ -20,5 +20,16 @@
     </zip>
     <checksum file="${zip.path}" algorithm="SHA-256" fileext=".sha256"/>
     <checksum file="${zip.path}" algorithm="SHA-512" fileext=".sha512"/>
+  </target>
+  <target name="web" depends="jar">
+    <exec executable="pnpm" dir="ui" failonerror="true">
+      <arg value="install"/><arg value="--frozen-lockfile"/>
+    </exec>
+    <exec executable="node" dir="ui" failonerror="true">
+      <arg value="node_modules/vite/bin/vite.js"/><arg value="build"/>
+    </exec>
+    <jar destfile="staging/${jar.name}.jar" update="true">
+      <zipfileset dir="ui/build" prefix="photo-ui"/>
+    </jar>
   </target>
 </project>
