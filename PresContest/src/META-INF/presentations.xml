@@ -513,7 +513,7 @@
       name="Photobooth"
       category="Team"
       description="Webcam preview with a countdown, then a still photo or a short clip saved on the team machine."
-      properties="photo[:time],clip[:time],preview:on|off,source:&lt;mrl&gt;,dir:&lt;path&gt;,lock:&lt;path&gt;"
+      properties="photo[:time],clip[:time],preview:on|off,source:&lt;mrl&gt;,dir:&lt;path&gt;"
       class="org.icpc.tools.presentation.contest.internal.presentations.photobooth.PhotoboothPresentation"/>
    <presentation
       id="org.icpc.tools.presentation.contest.icpc.team.wave"
