@@ -5,7 +5,9 @@ import org.icpc.tools.presentation.contest.internal.presentations.photobooth.Pho
 
 /**
  * One capture at a time. A plan received before its countdown can be replaced. Once the countdown
- * or the recording has started, further plans are ignored until it finishes.
+ * or the recording has started, further plans are ignored until it finishes. A clip starts
+ * recording {@link PhotoboothCountdown#CLIP_PREROLL_MS} before countdown zero. The stop time is
+ * the clip length after zero, both taken from the scheduled capture instant.
  */
 public final class PhotoboothController {
 	public enum Phase {
@@ -54,19 +56,19 @@ public final class PhotoboothController {
 		if (phase == Phase.ARMED && now >= request.captureAtMs - PhotoboothCountdown.COUNTDOWN_MS) {
 			phase = Phase.COUNTDOWN;
 		}
+		if (request.kind == Kind.CLIP && now >= PhotoboothCountdown.clipRecordStartMs(request.captureAtMs)) {
+			phase = Phase.RECORDING;
+			recordUntil = PhotoboothCountdown.clipRecordStopMs(request.captureAtMs);
+			zeroUntil = request.captureAtMs + PhotoboothCountdown.ZERO_HOLD_MS;
+			return Event.START_CLIP;
+		}
 		if (now < request.captureAtMs) {
 			return Event.NONE;
 		}
-		if (request.kind == Kind.PHOTO) {
-			flashUntil = now + PhotoboothCountdown.FLASH_MS;
-			request = null;
-			phase = Phase.IDLE;
-			return Event.TAKE_PHOTO;
-		}
-		phase = Phase.RECORDING;
-		recordUntil = now + PhotoboothCountdown.CLIP_MS;
-		zeroUntil = now + PhotoboothCountdown.ZERO_HOLD_MS;
-		return Event.START_CLIP;
+		flashUntil = now + PhotoboothCountdown.FLASH_MS;
+		request = null;
+		phase = Phase.IDLE;
+		return Event.TAKE_PHOTO;
 	}
 
 	public synchronized long millisUntilNext(long now) {
@@ -80,6 +82,12 @@ public final class PhotoboothController {
 		if (now < start) {
 			return Math.max(1L, start - now);
 		}
+		if (request.kind == Kind.CLIP) {
+			long recordStart = PhotoboothCountdown.clipRecordStartMs(request.captureAtMs);
+			if (now < recordStart) {
+				return Math.max(1L, recordStart - now);
+			}
+		}
 		if (now < request.captureAtMs) {
 			return Math.max(1L, request.captureAtMs - now);
 		}
@@ -88,6 +96,9 @@ public final class PhotoboothController {
 
 	public synchronized Integer overlayNumber(long now) {
 		if (phase == Phase.RECORDING) {
+			if (now < request.captureAtMs) {
+				return PhotoboothCountdown.displayedSecond(now, request.captureAtMs);
+			}
 			if (now < zeroUntil) {
 				return Integer.valueOf(0);
 			}

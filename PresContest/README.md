@@ -387,7 +387,7 @@ Photobooth opens the team camera as soon as the presentation opens, draws a prev
 
 Send one property at a time from Presentation Admin:
 
-- `photo` or `clip` starts the 10 second countdown immediately. `photo:1733170000000` or `photo:2026-12-02T22:00:00Z` takes the picture at that instant, so the countdown starts ten seconds earlier. `clip:` uses the same forms. One capture at a time.
+- `photo` or `clip` starts the 10 second countdown immediately. `photo:1733170000000` or `photo:2026-12-02T22:00:00Z` takes the picture at that instant, so the countdown starts ten seconds earlier. `clip:` uses the same forms. A clip starts recording 3 seconds before zero and stops 10 seconds after zero, so the file contains the lead-in. With no timestamp the countdown is 10 seconds and recording starts 7 seconds in. The countdown is drawn on the preview and is not in the file. Photos are unchanged. One capture at a time.
 - `preview:off` leaves the screen black until a countdown starts. `preview:on` shows the camera again.
 - `source:` overrides the capture MRL. The default is `v4l2:///dev/video0`.
 - `dir:/path` changes where photos (`.jpg`) and clips (`.ts`) are saved. The default is `~/icpc-photobooth`. The client log records each saved path.
