@@ -84,20 +84,54 @@ public class PhotoboothCountdownTest {
 
 	@Test
 	public void clipCoversTheFixedIntervalAndHoldsZero() {
+		assertEquals(3_000L, PhotoboothCountdown.CLIP_PREROLL_MS);
 		PhotoboothController controller = new PhotoboothController();
-		assertTrue(controller.offer(new PhotoboothCountdown.Request(PhotoboothCountdown.Kind.CLIP, CAPTURE),
-				CAPTURE - 10_000L));
-		assertEquals(PhotoboothController.Event.START_CLIP, controller.poll(CAPTURE));
+		PhotoboothCountdown.Request request = PhotoboothCountdown.schedule(PhotoboothCountdown.Kind.CLIP,
+				Long.valueOf(CAPTURE), CAPTURE - 30_000L);
+		long recordStart = PhotoboothCountdown.clipRecordStartMs(request.captureAtMs);
+		long recordStop = PhotoboothCountdown.clipRecordStopMs(request.captureAtMs);
+		assertEquals(CAPTURE - PhotoboothCountdown.CLIP_PREROLL_MS, recordStart);
+		assertEquals(CAPTURE + PhotoboothCountdown.CLIP_MS, recordStop);
+		assertTrue(controller.offer(request, CAPTURE - 10_000L));
+		assertEquals(7_000L, controller.millisUntilNext(CAPTURE - 10_000L));
+		assertEquals(PhotoboothController.Event.NONE, controller.poll(recordStart - 1L));
+		assertEquals(Integer.valueOf(4), controller.overlayNumber(recordStart - 1L));
+		assertEquals(PhotoboothController.Event.START_CLIP, controller.poll(recordStart));
+		assertEquals(Integer.valueOf(3), controller.overlayNumber(recordStart));
+		assertEquals(Integer.valueOf(1), controller.overlayNumber(CAPTURE - 1L));
 		assertEquals(Integer.valueOf(0), controller.overlayNumber(CAPTURE));
 		assertEquals(Integer.valueOf(0),
 				controller.overlayNumber(CAPTURE + PhotoboothCountdown.ZERO_HOLD_MS - 1L));
 		assertNull(controller.overlayNumber(CAPTURE + PhotoboothCountdown.ZERO_HOLD_MS));
 		assertTrue(controller.showPreview(false, CAPTURE + 1_000L));
-		assertEquals(PhotoboothController.Event.NONE, controller.poll(CAPTURE + PhotoboothCountdown.CLIP_MS - 1L));
-		assertEquals(PhotoboothController.Event.STOP_CLIP, controller.poll(CAPTURE + PhotoboothCountdown.CLIP_MS));
+		assertEquals(recordStop - recordStart, controller.millisUntilNext(recordStart));
+		assertEquals(PhotoboothController.Event.NONE, controller.poll(recordStop - 1L));
+		assertEquals(PhotoboothController.Event.STOP_CLIP, controller.poll(recordStop));
 		assertEquals(PhotoboothController.Phase.IDLE, controller.phase());
 		assertTrue(controller.offer(new PhotoboothCountdown.Request(PhotoboothCountdown.Kind.PHOTO, CAPTURE + 30_000L),
-				CAPTURE + PhotoboothCountdown.CLIP_MS));
+				recordStop));
+	}
+
+	@Test
+	public void immediateClipStartsSevenSecondsIntoTheCountdown() {
+		long now = 5_000L;
+		PhotoboothCountdown.Request request = PhotoboothCountdown.schedule(PhotoboothCountdown.Kind.CLIP, null, now);
+		assertEquals(now + PhotoboothCountdown.COUNTDOWN_MS, request.captureAtMs);
+		long recordStart = PhotoboothCountdown.clipRecordStartMs(request.captureAtMs);
+		long recordStop = PhotoboothCountdown.clipRecordStopMs(request.captureAtMs);
+		assertEquals(now + 7_000L, recordStart);
+		assertEquals(request.captureAtMs + PhotoboothCountdown.CLIP_MS, recordStop);
+
+		PhotoboothController controller = new PhotoboothController();
+		assertTrue(controller.offer(request, now));
+		assertEquals(7_000L, controller.millisUntilNext(now));
+		assertEquals(PhotoboothController.Event.NONE, controller.poll(recordStart - 1L));
+		assertEquals(Integer.valueOf(4), controller.overlayNumber(recordStart - 1L));
+		assertEquals(PhotoboothController.Event.START_CLIP, controller.poll(recordStart));
+		assertEquals(Integer.valueOf(3), controller.overlayNumber(recordStart));
+		assertEquals(Integer.valueOf(0), controller.overlayNumber(request.captureAtMs));
+		assertEquals(PhotoboothController.Event.NONE, controller.poll(recordStop - 1L));
+		assertEquals(PhotoboothController.Event.STOP_CLIP, controller.poll(recordStop));
 	}
 
 	@Test
