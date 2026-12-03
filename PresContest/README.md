@@ -383,7 +383,7 @@ Photos uses `CDP/present/photos/` when no catalog property is set. Apply a prope
 
 ### Photobooth
 
-Photobooth opens the team camera as soon as the presentation opens, draws a preview, and publishes an H.264 HTTP MPEG-TS stream on port 8080, the same kind of stream the CDS already pulls. This iteration does not mux audio. It holds `photobooth.camera.lock` in the client working directory (`user.dir`) with `flock` (a plain file lock on Windows) until the presentation closes. The file is created if it is missing. Ansible should flock that same path, for example `./photobooth.camera.lock` when the client is started in that directory. The client scripts pass `--enable-native-access=ALL-UNNAMED` so Java 25 allows that call.
+Photobooth opens the team camera as soon as the presentation opens, draws a preview, and publishes an H.264 HTTP MPEG-TS stream on port 8554, the same kind of stream the CDS already pulls. This iteration does not mux audio. It holds `photobooth.camera.lock` in the client working directory (`user.dir`) with `flock` (a plain file lock on Windows) until the presentation closes. The file is created if it is missing. Ansible should flock that same path, for example `./photobooth.camera.lock` when the client is started in that directory. The client scripts pass `--enable-native-access=ALL-UNNAMED` so Java 25 allows that call.
 
 Send one property at a time from Presentation Admin:
 
