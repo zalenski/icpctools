@@ -128,7 +128,10 @@ public class BalloonFloorPresentation extends AbstractICPCPresentation {
 	public void dispose() {
 		super.dispose();
 
-		getContest().removeListener(listener);
+		IContest contest = getContest();
+		if (contest != null) {
+			contest.removeListener(listener);
+		}
 	}
 
 	@Override
