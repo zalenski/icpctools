@@ -13,6 +13,9 @@
 - username: presentation
   password: presentat1on
   type: public
+- username: photobooth
+  password: photob00th
+  type: presUser
 - username: analyst
   password: ana1yst
   type: analyst
