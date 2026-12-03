@@ -90,7 +90,11 @@ public class TeamVideoPresentation extends AbstractICPCPresentation {
 
 	@Override
 	public void dispose() {
-		mediaPlayer.release();
+		EmbeddedMediaPlayer player = mediaPlayer;
+		mediaPlayer = null;
+		if (player != null) {
+			player.release();
+		}
 	}
 
 	@Override
