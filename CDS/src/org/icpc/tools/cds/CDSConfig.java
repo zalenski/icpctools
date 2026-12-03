@@ -124,6 +124,7 @@ public class CDSConfig {
 	private Auth[] auths = new Auth[0];
 	private File file;
 	private long lastModified;
+	private volatile String photoboothPath;
 	private List<IAccount> userAccounts = new ArrayList<IAccount>();
 
 	private CDSConfig(File file) {
@@ -154,6 +155,7 @@ public class CDSConfig {
 
 			loadContests(e);
 			loadOtherConfig(e);
+			photoboothPath = getString(e, "photobooth");
 
 			String name = getCDSName(file, e);
 			System.setProperty("CDS-name", name);
@@ -175,6 +177,7 @@ public class CDSConfig {
 					Element el = readElement(file);
 					loadContests(el);
 					loadOtherConfig(el);
+					photoboothPath = getString(el, "photobooth");
 				} catch (Exception e) {
 					Trace.trace(Trace.USER, "Error reading CDS config, changes will be ignored until the file is fixed");
 				}
@@ -490,6 +493,17 @@ public class CDSConfig {
 
 	public static File getFolder() {
 		return getInstance().file.getParentFile();
+	}
+
+	/**
+	 * Optional {@code photobooth} attribute on the root element. Empty means the default folder
+	 * next to {@code present/}.
+	 */
+	public String getPhotoboothPath() {
+		if (photoboothPath == null || photoboothPath.trim().isEmpty()) {
+			return null;
+		}
+		return photoboothPath.trim();
 	}
 
 	public static ConfiguredContest[] getContests() {

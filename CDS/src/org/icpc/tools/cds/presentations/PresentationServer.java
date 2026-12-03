@@ -92,6 +92,22 @@ public class PresentationServer {
 		return cli;
 	}
 
+	/** Presentation clients, excluding admin connections. */
+	public int[] getNonAdminClientUIDs() {
+		Client[] cl = clients.toArray(new Client[0]);
+		List<Integer> uidList = new ArrayList<>();
+		for (Client c : cl) {
+			if (!c.isAdmin()) {
+				uidList.add(Integer.valueOf(c.getUID()));
+			}
+		}
+		int[] uids = new int[uidList.size()];
+		for (int i = 0; i < uids.length; i++) {
+			uids[i] = uidList.get(i).intValue();
+		}
+		return uids;
+	}
+
 	protected boolean doesClientExist(int uid) {
 		for (Client cl : clients) {
 			if (uid == cl.getUID())
