@@ -23,6 +23,10 @@ public final class PhotoboothController {
 	private long flashUntil;
 	private long zeroUntil;
 	private long recordUntil;
+	/** Planned shutter for the file name, or null when the name is the actual take. */
+	private Long savedFileAtMs;
+	/** First clock reading at or after countdown zero. Zero until that moment. */
+	private long takenAtMs;
 
 	public synchronized boolean offer(Request request, long now) {
 		if (request == null) {
@@ -43,6 +47,9 @@ public final class PhotoboothController {
 
 	public synchronized Event poll(long now) {
 		if (phase == Phase.RECORDING) {
+			if (takenAtMs == 0L && now >= request.captureAtMs) {
+				takenAtMs = now;
+			}
 			if (now >= recordUntil) {
 				phase = Phase.IDLE;
 				request = null;
@@ -60,19 +67,48 @@ public final class PhotoboothController {
 			phase = Phase.RECORDING;
 			recordUntil = PhotoboothCountdown.clipRecordStopMs(request.captureAtMs);
 			zeroUntil = request.captureAtMs + PhotoboothCountdown.ZERO_HOLD_MS;
+			rememberFileName(request, now);
 			return Event.START_CLIP;
 		}
 		if (now < request.captureAtMs) {
 			return Event.NONE;
 		}
+		rememberFileName(request, now);
 		flashUntil = now + PhotoboothCountdown.FLASH_MS;
 		request = null;
 		phase = Phase.IDLE;
 		return Event.TAKE_PHOTO;
 	}
 
+	private void rememberFileName(Request request, long now) {
+		savedFileAtMs = request.fileAtMs;
+		if (now >= request.captureAtMs) {
+			takenAtMs = now;
+		} else {
+			takenAtMs = 0L;
+		}
+	}
+
+	public synchronized boolean hasPlannedFileTime() {
+		return savedFileAtMs != null;
+	}
+
+	/** Planned shutter when the start was kept, otherwise the actual take, otherwise {@code actualNow}. */
+	public synchronized long fileEpochMs(long actualNow) {
+		if (savedFileAtMs != null) {
+			return savedFileAtMs.longValue();
+		}
+		if (takenAtMs != 0L) {
+			return takenAtMs;
+		}
+		return actualNow;
+	}
+
 	public synchronized long millisUntilNext(long now) {
 		if (phase == Phase.RECORDING) {
+			if (savedFileAtMs == null && takenAtMs == 0L && now < request.captureAtMs) {
+				return Math.max(1L, request.captureAtMs - now);
+			}
 			return Math.max(1L, recordUntil - now);
 		}
 		if (request == null) {

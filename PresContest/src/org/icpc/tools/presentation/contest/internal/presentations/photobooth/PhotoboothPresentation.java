@@ -116,8 +116,10 @@ public class PhotoboothPresentation extends Presentation {
 			long now = PhotoboothClock.nowMs();
 			Request request = PhotoboothCountdown.schedule(parsed.kind, parsed.captureAtMs, now);
 			if (request == null) {
-				Trace.trace(Trace.WARNING, "Photobooth ignored a capture time that has already passed");
 				return;
+			}
+			if (parsed.captureAtMs != null && request.fileAtMs == null) {
+				Trace.trace(Trace.INFO, "Photobooth start time has passed, counting down from now");
 			}
 			if (!controller.offer(request, now)) {
 				Trace.trace(Trace.WARNING, "Photobooth is busy with a capture");
@@ -194,7 +196,7 @@ public class PhotoboothPresentation extends Presentation {
 				long now = PhotoboothClock.nowMs();
 				Event event = controller.poll(now);
 				if (event == Event.TAKE_PHOTO) {
-					savePhoto(now);
+					savePhoto(controller.fileEpochMs(now));
 				} else if (event == Event.START_CLIP) {
 					startClip(now);
 				} else if (event == Event.STOP_CLIP) {
@@ -374,7 +376,11 @@ public class PhotoboothPresentation extends Presentation {
 		}
 		try {
 			Files.createDirectories(directory);
-			clipTarget = PhotoboothFiles.unique(PhotoboothFiles.clip(directory, now));
+			if (controller.hasPlannedFileTime()) {
+				clipTarget = PhotoboothFiles.unique(PhotoboothFiles.clip(directory, controller.fileEpochMs(now)));
+			} else {
+				clipTarget = null;
+			}
 			clipRecording = PhotoboothStream.recordingPath(clipTarget, now);
 		} catch (IOException e) {
 			Trace.trace(Trace.ERROR, "Photobooth could not prepare a clip file", e);
@@ -395,6 +401,14 @@ public class PhotoboothPresentation extends Presentation {
 	private void stopClip() {
 		if (mediaPlayer != null) {
 			mediaPlayer.controls().stop();
+		}
+		if (clipTarget == null && clipRecording != null) {
+			long taken = controller.fileEpochMs(PhotoboothClock.nowMs());
+			try {
+				clipTarget = PhotoboothFiles.unique(PhotoboothFiles.clip(directory, taken));
+			} catch (IOException e) {
+				Trace.trace(Trace.ERROR, "Photobooth could not name the clip", e);
+			}
 		}
 		Path saved = finishClip();
 		if (mediaPlayer != null) {
