@@ -378,10 +378,11 @@ public class PhotoboothPresentation extends Presentation {
 			Files.createDirectories(directory);
 			if (controller.hasPlannedFileTime()) {
 				clipTarget = PhotoboothFiles.unique(PhotoboothFiles.clip(directory, controller.fileEpochMs(now)));
+				clipRecording = clipTarget;
 			} else {
 				clipTarget = null;
+				clipRecording = PhotoboothFiles.unique(PhotoboothFiles.clip(directory, now));
 			}
-			clipRecording = PhotoboothStream.recordingPath(clipTarget, now);
 		} catch (IOException e) {
 			Trace.trace(Trace.ERROR, "Photobooth could not prepare a clip file", e);
 			clipTarget = null;
@@ -389,13 +390,13 @@ public class PhotoboothPresentation extends Presentation {
 			return;
 		}
 		if (!play(clipRecording.toString())) {
-			Trace.trace(Trace.ERROR, "Photobooth could not record " + clipTarget);
+			Trace.trace(Trace.ERROR, "Photobooth could not record " + clipRecording);
 			clipTarget = null;
 			clipRecording = null;
 			play(null);
 			return;
 		}
-		Trace.trace(Trace.INFO, "Photobooth recording " + clipTarget.toAbsolutePath());
+		Trace.trace(Trace.INFO, "Photobooth recording " + clipRecording.toAbsolutePath());
 	}
 
 	private void stopClip() {
@@ -405,7 +406,12 @@ public class PhotoboothPresentation extends Presentation {
 		if (clipTarget == null && clipRecording != null) {
 			long taken = controller.fileEpochMs(PhotoboothClock.nowMs());
 			try {
-				clipTarget = PhotoboothFiles.unique(PhotoboothFiles.clip(directory, taken));
+				Path desired = PhotoboothFiles.clip(directory, taken);
+				if (desired.equals(clipRecording)) {
+					clipTarget = clipRecording;
+				} else {
+					clipTarget = PhotoboothFiles.unique(desired);
+				}
 			} catch (IOException e) {
 				Trace.trace(Trace.ERROR, "Photobooth could not name the clip", e);
 			}
@@ -429,21 +435,37 @@ public class PhotoboothPresentation extends Presentation {
 		Path recording = clipRecording;
 		clipTarget = null;
 		clipRecording = null;
-		if (target == null) {
+		if (recording == null && target == null) {
 			return null;
 		}
-		if (recording != null && !recording.equals(target)) {
-			try {
-				if (target.getParent() != null) {
-					Files.createDirectories(target.getParent());
-				}
-				Files.move(recording, target, StandardCopyOption.REPLACE_EXISTING);
-			} catch (IOException e) {
-				Trace.trace(Trace.ERROR, "Photobooth could not move the clip into " + target, e);
-				return recording;
-			}
+		Path written = recording != null ? recording : target;
+		Path kept;
+		try {
+			kept = PhotoboothFiles.finishedClip(written);
+		} catch (IOException e) {
+			Trace.trace(Trace.ERROR, "Photobooth could not finish the clip " + written, e);
+			return null;
 		}
-		return target;
+		if (kept == null) {
+			Trace.trace(Trace.WARNING, "Photobooth clip was missing or empty, not saved");
+			return null;
+		}
+		if (target == null || kept.equals(target)) {
+			if (target == null) {
+				return null;
+			}
+			return kept;
+		}
+		try {
+			if (target.getParent() != null) {
+				Files.createDirectories(target.getParent());
+			}
+			Files.move(kept, target, StandardCopyOption.REPLACE_EXISTING);
+			return target;
+		} catch (IOException e) {
+			Trace.trace(Trace.ERROR, "Photobooth could not move the clip into " + target, e);
+			return kept;
+		}
 	}
 
 	private BufferedImage copyFrame() {
