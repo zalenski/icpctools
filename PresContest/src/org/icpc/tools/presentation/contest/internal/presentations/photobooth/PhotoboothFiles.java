@@ -51,6 +51,20 @@ public final class PhotoboothFiles {
 		throw new IOException("Too many captures named " + file.getFileName());
 	}
 
+	/**
+	 * The clip to keep. A missing or empty file is removed and not returned, so it is not reported
+	 * as saved.
+	 */
+	public static Path finishedClip(Path file) throws IOException {
+		if (file != null && Files.isRegularFile(file) && Files.size(file) > 0L) {
+			return file;
+		}
+		if (file != null) {
+			Files.deleteIfExists(file);
+		}
+		return null;
+	}
+
 	public static Path writeJpeg(Path directory, BufferedImage image, long epochMs) throws IOException {
 		if (image == null) {
 			throw new IOException("No camera frame to save");

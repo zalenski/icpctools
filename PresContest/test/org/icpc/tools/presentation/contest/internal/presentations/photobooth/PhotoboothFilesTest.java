@@ -10,6 +10,7 @@ import javax.imageio.ImageIO;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 public class PhotoboothFilesTest {
@@ -33,6 +34,25 @@ public class PhotoboothFilesTest {
 		BufferedImage read = ImageIO.read(first.toFile());
 		assertEquals(4, read.getWidth());
 		assertEquals(3, read.getHeight());
+	}
+
+	@Test
+	public void missingAndEmptyClipsAreDropped() throws Exception {
+		Path dir = Files.createTempDirectory("photobooth-empty");
+		Path missing = dir.resolve("missing.ts");
+		assertNull(PhotoboothFiles.finishedClip(missing));
+		assertTrue(!Files.exists(missing));
+
+		Path empty = dir.resolve("empty.ts");
+		Files.write(empty, new byte[0]);
+		assertNull(PhotoboothFiles.finishedClip(empty));
+		assertTrue(!Files.exists(empty));
+
+		Path clip = dir.resolve("clip.ts");
+		Files.write(clip, new byte[] { 1, 2, 3 });
+		assertEquals(clip, PhotoboothFiles.finishedClip(clip));
+		assertEquals(3L, Files.size(clip));
+		assertNull(PhotoboothFiles.finishedClip(null));
 	}
 
 	@Test
