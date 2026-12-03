@@ -11,10 +11,10 @@ import org.icpc.tools.presentation.contest.internal.presentations.photobooth.Pho
  * Property strings sent from Presentation Admin. One string is one command.
  * <p>
  * {@code photo} and {@code clip} take an optional timestamp. With no timestamp the countdown
- * starts immediately. A timestamp is when the countdown starts (epoch milliseconds, epoch
- * seconds, or an ISO-8601 time). The picture is taken {@code COUNTDOWN_MS} later. A start that
- * has already passed still runs a full countdown from now. {@code preview:on} and
- * {@code preview:off} control idle preview drawing.
+ * starts immediately. A timestamp is T-0, the shutter (epoch milliseconds, epoch seconds, or an
+ * ISO-8601 time). The countdown starts ten seconds earlier. If less than a full countdown remains,
+ * a full countdown runs from now instead. {@code preview:on} and {@code preview:off} control idle
+ * preview drawing.
  * {@code source:} replaces the capture MRL. {@code dir:} is the local save directory.
  */
 public final class PhotoboothProperties {
