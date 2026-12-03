@@ -92,6 +92,8 @@ public class PresentationWindowImpl extends PresentationWindow {
 		private Presentation[] presentations;
 		private Transition[] transitions;
 		private boolean immediate;
+		private volatile boolean disposed;
+		private int painters;
 
 		public PresentationPlan(Presentation[] pres, Transition[] trans, boolean immediate2) {
 			presentations = pres;
@@ -134,8 +136,29 @@ public class PresentationWindowImpl extends PresentationWindow {
 		}
 
 		public void dispose() {
-			for (Presentation p : presentations)
-				p.dispose();
+			synchronized (this) {
+				if (disposed) {
+					return;
+				}
+				disposed = true;
+			}
+			for (Presentation p : presentations) {
+				try {
+					p.dispose();
+				} catch (Throwable t) {
+					Trace.trace(Trace.ERROR, "Error disposing presentation " + p, t);
+				}
+			}
+		}
+
+		private void addPainter() {
+			painters++;
+		}
+
+		private void removePainter() {
+			if (painters > 0) {
+				painters--;
+			}
 		}
 
 		protected void build() {
@@ -272,6 +295,7 @@ public class PresentationWindowImpl extends PresentationWindow {
 	private long lastThumbnailTime;
 	private long timeUntilPlanChange = -1;
 	private PresentationPlan nextPlan = null;
+	private final List<PresentationPlan> retiredPlans = new ArrayList<>();
 	private long updateTime = 0;
 	private DisplayConfig displayConfig;
 
@@ -533,16 +557,62 @@ public class PresentationWindowImpl extends PresentationWindow {
 		}
 
 		PresentationPlan newPlan = createPresentationPlan(newPresentations, newTransitions, immediate);
-		if (newPlan != null)
-			newPlan.startTime = timeMs;
-		if (currentPlan != null)
-			currentPlan.endTime = timeMs;
-		nextPlan = newPlan;
+		PresentationPlan replaced;
+		synchronized (lock) {
+			if (newPlan != null) {
+				newPlan.startTime = timeMs;
+			}
+			if (currentPlan != null) {
+				currentPlan.endTime = timeMs;
+			}
+			replaced = nextPlan;
+			nextPlan = newPlan;
+		}
+		if (replaced != null) {
+			replaced.dispose();
+		}
 
 		// trace plan
 		Trace.trace(Trace.INFO, "Next presentation plan: " + nextPlan);
 
 		notifyPaintThread();
+	}
+
+	private void retire(PresentationPlan plan) {
+		if (plan == null || plan.disposed || retiredPlans.contains(plan)) {
+			return;
+		}
+		retiredPlans.add(plan);
+	}
+
+	private List<PresentationPlan> claimRetired() {
+		List<PresentationPlan> ready = new ArrayList<>();
+		int i = 0;
+		while (i < retiredPlans.size()) {
+			PresentationPlan plan = retiredPlans.get(i);
+			if (plan.painters == 0) {
+				retiredPlans.remove(i);
+				ready.add(plan);
+			} else {
+				i++;
+			}
+		}
+		return ready;
+	}
+
+	private static void disposeAll(List<PresentationPlan> plans) {
+		for (PresentationPlan plan : plans) {
+			plan.dispose();
+		}
+	}
+
+	private void finishPaint(PresentationPlan plan) {
+		List<PresentationPlan> later;
+		synchronized (lock) {
+			plan.removePainter();
+			later = claimRetired();
+		}
+		disposeAll(later);
 	}
 
 	private static void notifyPaintThread() {
@@ -566,11 +636,18 @@ public class PresentationWindowImpl extends PresentationWindow {
 
 	@Override
 	public void setProperty(String key, String value) {
-		if (currentPlan != null)
-			currentPlan.setProperty(key, value);
-
-		if (nextPlan != null)
-			nextPlan.setProperty(key, value);
+		PresentationPlan current;
+		PresentationPlan next;
+		synchronized (lock) {
+			current = currentPlan;
+			next = nextPlan;
+		}
+		if (current != null) {
+			current.setProperty(key, value);
+		}
+		if (next != null) {
+			next.setProperty(key, value);
+		}
 	}
 
 	protected long getCurrentTimeMs() {
@@ -622,11 +699,18 @@ public class PresentationWindowImpl extends PresentationWindow {
 	protected void setPresentationSize() {
 		Dimension d = getPresentationSize();
 
-		if (currentPlan != null)
-			currentPlan.setSize(d);
-
-		if (nextPlan != null)
-			nextPlan.setSize(d);
+		PresentationPlan current;
+		PresentationPlan next;
+		synchronized (lock) {
+			current = currentPlan;
+			next = nextPlan;
+		}
+		if (current != null) {
+			current.setSize(d);
+		}
+		if (next != null) {
+			next.setSize(d);
+		}
 
 		notifyPaintThread();
 	}
@@ -935,31 +1019,62 @@ public class PresentationWindowImpl extends PresentationWindow {
 		frameMeasure.startMeasure();
 		long time = getCurrentTimeMs();
 		Font defaultFont = g.getFont();
-		if (currentPlan != null && time > currentPlan.endTime - PLAN_FADE_TIME) {
-			if (time < currentPlan.endTime)
-				g.setComposite(AlphaComposite.SrcOver.derive((currentPlan.endTime - time) / (float) PLAN_FADE_TIME));
-			else {
-				currentPlan = null;
-				Trace.trace(Trace.INFO, "Ending presentation plan: " + currentPlan);
+		PresentationPlan plan;
+		List<PresentationPlan> disposeNow;
+		boolean fadeOut = false;
+		float fadeAlpha = 1f;
+		PresentationPlan endingPlan = null;
+		PresentationPlan switchingFrom = null;
+		PresentationPlan switchingTo = null;
+		synchronized (lock) {
+			if (currentPlan != null && time > currentPlan.endTime - PLAN_FADE_TIME) {
+				if (time < currentPlan.endTime) {
+					fadeOut = true;
+					fadeAlpha = (currentPlan.endTime - time) / (float) PLAN_FADE_TIME;
+				} else {
+					endingPlan = currentPlan;
+				}
 			}
-		}
 
-		if (nextPlan != null && time >= nextPlan.startTime) {
-			Trace.trace(Trace.INFO, "Switching presentation plans: " + currentPlan + " -> " + nextPlan);
-			PresentationPlan oldPlan = currentPlan;
-			currentPlan = nextPlan;
-			nextPlan = null;
-			if (oldPlan != null)
-				oldPlan.dispose();
+			if (nextPlan != null && time >= nextPlan.startTime) {
+				switchingFrom = currentPlan;
+				switchingTo = nextPlan;
+				currentPlan = nextPlan;
+				nextPlan = null;
+				retire(switchingFrom);
+			} else if (currentPlan != null && time >= currentPlan.endTime) {
+				retire(currentPlan);
+				currentPlan = null;
+			}
+
+			plan = currentPlan;
+			if (plan != null) {
+				plan.addPainter();
+			}
+			disposeNow = claimRetired();
 		}
+		if (fadeOut) {
+			g.setComposite(AlphaComposite.SrcOver.derive(fadeAlpha));
+		}
+		if (endingPlan != null) {
+			Trace.trace(Trace.INFO, "Ending presentation plan: " + endingPlan);
+		}
+		if (switchingTo != null) {
+			Trace.trace(Trace.INFO, "Switching presentation plans: " + switchingFrom + " -> " + switchingTo);
+		}
+		disposeAll(disposeNow);
 
 		frameMeasure.stopMeasure();
-		PresentationPlan plan = currentPlan;
 		if (plan != null) {
-			long start = plan.startTime;
-			if (time > start && time < start + PLAN_FADE_TIME && !plan.immediate)
-				g.setComposite(AlphaComposite.SrcOver.derive((time - start) / (float) PLAN_FADE_TIME));
-			paintPresentations(g, plan, time, hidden2);
+			try {
+				long start = plan.startTime;
+				if (time > start && time < start + PLAN_FADE_TIME && !plan.immediate) {
+					g.setComposite(AlphaComposite.SrcOver.derive((time - start) / (float) PLAN_FADE_TIME));
+				}
+				paintPresentations(g, plan, time, hidden2);
+			} finally {
+				finishPaint(plan);
+			}
 		}
 		frameMeasure.startMeasure();
 		final Color TRANSPARENT_WHITE = new Color(255, 255, 255, 196);
