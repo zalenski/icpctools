@@ -119,7 +119,7 @@ public class PhotoboothPresentation extends Presentation {
 				return;
 			}
 			if (parsed.captureAtMs != null && request.fileAtMs == null) {
-				Trace.trace(Trace.INFO, "Photobooth start time has passed, counting down from now");
+				Trace.trace(Trace.INFO, "Photobooth shutter is too soon for a full countdown, counting down from now");
 			}
 			if (!controller.offer(request, now)) {
 				Trace.trace(Trace.WARNING, "Photobooth is busy with a capture");

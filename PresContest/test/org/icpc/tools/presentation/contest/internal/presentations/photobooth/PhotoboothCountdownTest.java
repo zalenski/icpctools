@@ -23,22 +23,22 @@ public class PhotoboothCountdownTest {
 
 	@Test
 	public void futureCaptureWaitsUntilTheCountdownWindow() {
-		long start = CAPTURE;
-		long now = start - 30_000L;
+		long now = CAPTURE - 30_000L;
 		PhotoboothController controller = new PhotoboothController();
 		PhotoboothCountdown.Request request = PhotoboothCountdown.schedule(PhotoboothCountdown.Kind.PHOTO,
-				Long.valueOf(start), now);
-		assertEquals(start + PhotoboothCountdown.COUNTDOWN_MS, request.captureAtMs);
-		assertEquals(Long.valueOf(start + PhotoboothCountdown.COUNTDOWN_MS), request.fileAtMs);
+				Long.valueOf(CAPTURE), now);
+		assertEquals(CAPTURE, request.captureAtMs);
+		assertEquals(Long.valueOf(CAPTURE), request.fileAtMs);
 		assertTrue(controller.offer(request, now));
 		assertEquals(PhotoboothController.Phase.ARMED, controller.phase());
 		assertNull(controller.overlayNumber(now));
 		assertEquals(PhotoboothController.Event.NONE, controller.poll(now));
 
-		assertEquals(PhotoboothController.Event.NONE, controller.poll(start));
+		long visible = CAPTURE - 10_000L;
+		assertEquals(PhotoboothController.Event.NONE, controller.poll(visible));
 		assertEquals(PhotoboothController.Phase.COUNTDOWN, controller.phase());
-		assertEquals(Integer.valueOf(10), controller.overlayNumber(start));
-		assertEquals(30_000L, controller.millisUntilNext(now));
+		assertEquals(Integer.valueOf(10), controller.overlayNumber(visible));
+		assertEquals(20_000L, controller.millisUntilNext(now));
 	}
 
 	@Test
@@ -51,12 +51,18 @@ public class PhotoboothCountdownTest {
 	}
 
 	@Test
-	public void aStartInsideTheCountdownShowsTheRemainingSecond() {
-		long start = CAPTURE;
-		long now = start + 6_800L;
+	public void aShutterInsideTheWindowRunsAFullCountdown() {
+		long now = CAPTURE - 3_200L;
 		PhotoboothCountdown.Request request = PhotoboothCountdown.schedule(PhotoboothCountdown.Kind.PHOTO,
-				Long.valueOf(start), start - 1_000L);
-		assertEquals(Integer.valueOf(4), PhotoboothCountdown.displayedSecond(now, request.captureAtMs));
+				Long.valueOf(CAPTURE), now);
+		assertEquals(now + PhotoboothCountdown.COUNTDOWN_MS, request.captureAtMs);
+		assertNull(request.fileAtMs);
+		assertEquals(Integer.valueOf(10), PhotoboothCountdown.displayedSecond(now, request.captureAtMs));
+
+		PhotoboothCountdown.Request exact = PhotoboothCountdown.schedule(PhotoboothCountdown.Kind.CLIP,
+				Long.valueOf(now + PhotoboothCountdown.COUNTDOWN_MS), now);
+		assertEquals(now + PhotoboothCountdown.COUNTDOWN_MS, exact.captureAtMs);
+		assertEquals(Long.valueOf(now + PhotoboothCountdown.COUNTDOWN_MS), exact.fileAtMs);
 	}
 
 	@Test
@@ -80,17 +86,30 @@ public class PhotoboothCountdownTest {
 	}
 
 	@Test
-	public void anHonouredStartNamesThePlannedShutter() {
-		long start = CAPTURE;
-		long now = start - 30_000L;
+	public void anHonouredShutterNamesThePlannedTime() {
+		long now = CAPTURE - 30_000L;
 		PhotoboothCountdown.Request request = PhotoboothCountdown.schedule(PhotoboothCountdown.Kind.PHOTO,
-				Long.valueOf(start), now);
+				Long.valueOf(CAPTURE), now);
 		PhotoboothController controller = new PhotoboothController();
 		assertTrue(controller.offer(request, now));
-		long taken = request.captureAtMs + 40L;
+		long taken = CAPTURE + 40L;
 		assertEquals(PhotoboothController.Event.TAKE_PHOTO, controller.poll(taken));
 		assertTrue(controller.hasPlannedFileTime());
-		assertEquals(start + PhotoboothCountdown.COUNTDOWN_MS, controller.fileEpochMs(taken));
+		assertEquals(CAPTURE, controller.fileEpochMs(taken));
+	}
+
+	@Test
+	public void aPlannedClipIsNamedWithTheShutterNotThePreroll() {
+		long now = CAPTURE - 30_000L;
+		PhotoboothCountdown.Request request = PhotoboothCountdown.schedule(PhotoboothCountdown.Kind.CLIP,
+				Long.valueOf(CAPTURE), now);
+		assertEquals(CAPTURE, request.captureAtMs);
+		PhotoboothController controller = new PhotoboothController();
+		assertTrue(controller.offer(request, now));
+		long recordStart = PhotoboothCountdown.clipRecordStartMs(CAPTURE);
+		assertEquals(PhotoboothController.Event.START_CLIP, controller.poll(recordStart));
+		assertTrue(controller.hasPlannedFileTime());
+		assertEquals(CAPTURE, controller.fileEpochMs(recordStart));
 	}
 
 	@Test
