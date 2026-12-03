@@ -3,6 +3,8 @@
 ## V2.8 - ??
 -----------------
 * Java 25 minimum
+* Presentations:
+  * Photobooth for team machines: camera preview, a 10 second countdown, and a photo or clip saved locally.
 
 ## V2.7 - November 2026
 -----------------
