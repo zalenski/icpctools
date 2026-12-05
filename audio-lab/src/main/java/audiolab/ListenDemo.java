@@ -43,6 +43,7 @@ public final class ListenDemo {
         boolean list = false;
         boolean input = false;
         boolean vinylEq = false;
+        boolean vinylBass = false;
         double seconds = 3.0;
         double hz = 440.0;
         float amplitude = 0.2f;
@@ -54,6 +55,8 @@ public final class ListenDemo {
         String inputName = null;
         double vinylLowHz = VinylFrequencyResponse.DEFAULT_LOW_CUT_HZ;
         double vinylHighHz = VinylFrequencyResponse.DEFAULT_HIGH_CUT_HZ;
+        double vinylCrossoverHz = VinylMonoBass.DEFAULT_CROSSOVER_HZ;
+        double vinylCrosstalkDb = VinylMonoBass.DEFAULT_CROSSTALK_DB;
         for (int i = 0; i < args.length; i++) {
             String arg = args[i];
             if (arg.equals("--list")) {
@@ -62,6 +65,8 @@ public final class ListenDemo {
                 input = true;
             } else if (arg.equals("--vinyl-eq")) {
                 vinylEq = true;
+            } else if (arg.equals("--vinyl-bass")) {
+                vinylBass = true;
             } else if (arg.equals("--help")) {
                 throw new IllegalArgumentException("ListenDemo");
             } else if (arg.equals("--seconds") || arg.startsWith("--seconds=")) {
@@ -122,6 +127,16 @@ public final class ListenDemo {
                 if (!arg.startsWith("--vinyl-high=")) {
                     i++;
                 }
+            } else if (arg.equals("--vinyl-crossover") || arg.startsWith("--vinyl-crossover=")) {
+                vinylCrossoverHz = positiveDouble(valueOf(args, i, "--vinyl-crossover"), "--vinyl-crossover");
+                if (!arg.startsWith("--vinyl-crossover=")) {
+                    i++;
+                }
+            } else if (arg.equals("--vinyl-crosstalk") || arg.startsWith("--vinyl-crosstalk=")) {
+                vinylCrosstalkDb = decibelsAtMostZero(valueOf(args, i, "--vinyl-crosstalk"), "--vinyl-crosstalk");
+                if (!arg.startsWith("--vinyl-crosstalk=")) {
+                    i++;
+                }
             } else {
                 throw new IllegalArgumentException("unknown argument: " + arg);
             }
@@ -140,7 +155,10 @@ public final class ListenDemo {
                 inputName,
                 vinylEq,
                 vinylLowHz,
-                vinylHighHz);
+                vinylHighHz,
+                vinylBass,
+                vinylCrossoverHz,
+                vinylCrosstalkDb);
     }
 
     private static void run(Options options) {
@@ -162,13 +180,8 @@ public final class ListenDemo {
                 source = new ToneSource(format, options.hz, options.amplitude, totalFrames);
                 System.out.println("Playing " + options.hz + " Hz for " + options.seconds + " s");
             }
-            Processor chain = new ProcessorChain();
-            if (options.vinylEq) {
-                chain = new ProcessorChain(new VinylFrequencyResponse(format, options.vinylLowHz, options.vinylHighHz));
-                System.out.println("Vinyl frequency response " + options.vinylLowHz + " Hz to " + options.vinylHighHz + " Hz");
-            }
             try {
-                new AudioRunner(source, chain, sink).run(block);
+                new AudioRunner(source, chain(format, options), sink).run(block);
             } finally {
                 if (source instanceof LimitedSource) {
                     ((LimitedSource) source).close();
@@ -177,6 +190,29 @@ public final class ListenDemo {
         } finally {
             sink.close();
         }
+    }
+
+    private static Processor chain(AudioFormat format, Options options) {
+        Processor eq = null;
+        Processor bass = null;
+        if (options.vinylEq) {
+            eq = new VinylFrequencyResponse(format, options.vinylLowHz, options.vinylHighHz);
+            System.out.println("Vinyl frequency response " + options.vinylLowHz + " Hz to " + options.vinylHighHz + " Hz");
+        }
+        if (options.vinylBass) {
+            bass = new VinylMonoBass(format, options.vinylCrossoverHz, options.vinylCrosstalkDb);
+            System.out.println("Vinyl mono bass at " + options.vinylCrossoverHz + " Hz, crosstalk " + options.vinylCrosstalkDb + " dB");
+        }
+        if (eq != null && bass != null) {
+            return new ProcessorChain(eq, bass);
+        }
+        if (eq != null) {
+            return new ProcessorChain(eq);
+        }
+        if (bass != null) {
+            return new ProcessorChain(bass);
+        }
+        return new ProcessorChain();
     }
 
     private static void listMixers() {
@@ -248,6 +284,19 @@ public final class ListenDemo {
         return value;
     }
 
+    private static double decibelsAtMostZero(String text, String flag) {
+        double value;
+        try {
+            value = Double.parseDouble(text);
+        } catch (NumberFormatException ex) {
+            throw new IllegalArgumentException(flag + " must be a number");
+        }
+        if (!Double.isFinite(value) || value > 0.0) {
+            throw new IllegalArgumentException(flag + " must be <= 0");
+        }
+        return value;
+    }
+
     private static int positiveInt(String text, String flag) {
         int value;
         try {
@@ -275,7 +324,8 @@ public final class ListenDemo {
         return "Usage: ListenDemo [--list] [--input] [--seconds N] [--hz F] [--amplitude A]"
                 + " [--rate R] [--channels C] [--buffer-frames N] [--encoding s16le|f32le]"
                 + " [--output NAME] [--input-name NAME]"
-                + " [--vinyl-eq] [--vinyl-low HZ] [--vinyl-high HZ]";
+                + " [--vinyl-eq] [--vinyl-low HZ] [--vinyl-high HZ]"
+                + " [--vinyl-bass] [--vinyl-crossover HZ] [--vinyl-crosstalk DB]";
     }
 
     static final class Options {
@@ -293,6 +343,9 @@ public final class ListenDemo {
         final boolean vinylEq;
         final double vinylLowHz;
         final double vinylHighHz;
+        final boolean vinylBass;
+        final double vinylCrossoverHz;
+        final double vinylCrosstalkDb;
 
         Options(
                 boolean list,
@@ -308,7 +361,10 @@ public final class ListenDemo {
                 String inputName,
                 boolean vinylEq,
                 double vinylLowHz,
-                double vinylHighHz) {
+                double vinylHighHz,
+                boolean vinylBass,
+                double vinylCrossoverHz,
+                double vinylCrosstalkDb) {
             this.list = list;
             this.input = input;
             this.seconds = seconds;
@@ -323,6 +379,9 @@ public final class ListenDemo {
             this.vinylEq = vinylEq;
             this.vinylLowHz = vinylLowHz;
             this.vinylHighHz = vinylHighHz;
+            this.vinylBass = vinylBass;
+            this.vinylCrossoverHz = vinylCrossoverHz;
+            this.vinylCrosstalkDb = vinylCrosstalkDb;
         }
     }
 

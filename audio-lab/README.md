@@ -65,7 +65,7 @@ new AudioRunner(airplay.source(), new ProcessorChain(), speakers.sink()).run(blo
 
 s16le is the default. macOS Java Sound accepts signed 16-bit little-endian more reliably than `PCM_FLOAT`.
 
-`ListenDemo` plays a tone through the chain to the output, or, with `--input`, copies a capture line to the output. The processing block is at most 256 frames; the line buffer stays at `--buffer-frames` (default 1024). `--vinyl-eq` inserts the vinyl frequency response into that chain.
+`ListenDemo` plays a tone through the chain to the output, or, with `--input`, copies a capture line to the output. The processing block is at most 256 frames; the line buffer stays at `--buffer-frames` (default 1024). `--vinyl-eq` and `--vinyl-bass` insert those effects into the chain, frequency response first.
 
 ### Run on a Mac
 
@@ -76,6 +76,8 @@ JDK 17 or newer. From `audio-lab`:
 ./gradlew run
 ./gradlew run --args="--seconds 5 --hz 440 --output Speakers"
 ./gradlew run --args="--vinyl-eq --seconds 5 --hz 440"
+./gradlew run --args="--vinyl-bass --seconds 5"
+./gradlew run --args="--vinyl-eq --vinyl-bass --vinyl-crossover 120 --vinyl-crosstalk=-20"
 ./gradlew run --args="--vinyl-eq --vinyl-low 40 --vinyl-high 8000 --input --seconds 10 --input-name Mic"
 ```
 
@@ -95,6 +97,12 @@ Playback does not need a privacy prompt. The first `--input` run does: allow the
 
 `--vinyl-eq` turns the effect on in `ListenDemo`. `--vinyl-low` and `--vinyl-high` set the corners in hertz.
 
+## Mono bass
+
+`VinylMonoBass` is the next LP effect, and it needs stereo. A 4th-order Linkwitz-Riley crossover (two cascaded Butterworth biquads on each band) splits the signal. The low band is summed to mono as `(left + right) / 2`, so a centered bass note keeps its level and a one-sided low tone comes out equally in both channels. The high band stays stereo. Crosstalk `k` (default -25 dB) is mixed as `(highL + k * highR) / (1 + k)`, which keeps a centered high tone at the same level and puts the other channel at `k` relative to the source channel.
+
+The crossover defaults to 150 Hz and can sit anywhere in the musical range of about 100–200 Hz. `--vinyl-bass` inserts the effect. `--vinyl-crossover` sets the corner in hertz. `--vinyl-crosstalk=-20` sets the bleed in dB (zero or negative; the `=` form keeps the minus sign attached). Both parameters slew, and `setBypassed` is the same bit-exact bypass as the frequency response.
+
 ## Build
 
 JDK 17 or newer.
@@ -113,4 +121,5 @@ The wrapper downloads Gradle 8.12.1 on first use. A JDK that already has Gradle 
 3. **Java Sound** (done): `JavaSoundSource` / `JavaSoundSink` and `ListenDemo`. Device tests skip when no mixer or line is available.
 4. LP emulator, one commit at a time:
    - **Frequency response** (done): `VinylFrequencyResponse`, plus shared `Biquad` and `SmoothedParameter`. `--vinyl-eq` in `ListenDemo`. Each processor has its own bypass.
-   - Still to come: mono bass with limited channel separation, saturation, noise and crackle (mostly correlated between the channels), wow and flutter, and a chain bypass for A/B listening.
+   - **Mono bass** (done): `VinylMonoBass`. Lows sum to mono around a 150 Hz crossover; highs keep about -25 dB of crosstalk. `--vinyl-bass` in `ListenDemo`.
+   - Still to come: saturation, noise and crackle (mostly correlated between the channels), wow and flutter, and a chain bypass for A/B listening.

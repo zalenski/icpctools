@@ -28,6 +28,9 @@ public class ListenDemoTest {
         assertFalse(options.vinylEq);
         assertEquals(VinylFrequencyResponse.DEFAULT_LOW_CUT_HZ, options.vinylLowHz, 0.0);
         assertEquals(VinylFrequencyResponse.DEFAULT_HIGH_CUT_HZ, options.vinylHighHz, 0.0);
+        assertFalse(options.vinylBass);
+        assertEquals(VinylMonoBass.DEFAULT_CROSSOVER_HZ, options.vinylCrossoverHz, 0.0);
+        assertEquals(VinylMonoBass.DEFAULT_CROSSTALK_DB, options.vinylCrosstalkDb, 0.0);
     }
 
     @Test
@@ -45,7 +48,10 @@ public class ListenDemoTest {
                 "--input-name", "Mic",
                 "--vinyl-eq",
                 "--vinyl-low", "40",
-                "--vinyl-high=9000"
+                "--vinyl-high=9000",
+                "--vinyl-bass",
+                "--vinyl-crossover", "120",
+                "--vinyl-crosstalk=-18"
         });
         assertTrue(options.input);
         assertEquals(5.0, options.seconds, 0.0);
@@ -60,6 +66,9 @@ public class ListenDemoTest {
         assertTrue(options.vinylEq);
         assertEquals(40.0, options.vinylLowHz, 0.0);
         assertEquals(9_000.0, options.vinylHighHz, 0.0);
+        assertTrue(options.vinylBass);
+        assertEquals(120.0, options.vinylCrossoverHz, 0.0);
+        assertEquals(-18.0, options.vinylCrosstalkDb, 0.0);
     }
 
     @Test
@@ -87,6 +96,12 @@ public class ListenDemoTest {
         });
         assertThrows(IllegalArgumentException.class, () -> {
             ListenDemo.parse(new String[] {"--vinyl-high=0"});
+        });
+        assertThrows(IllegalArgumentException.class, () -> {
+            ListenDemo.parse(new String[] {"--vinyl-crossover"});
+        });
+        assertThrows(IllegalArgumentException.class, () -> {
+            ListenDemo.parse(new String[] {"--vinyl-crosstalk=3"});
         });
     }
 }
