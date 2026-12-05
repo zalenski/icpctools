@@ -68,6 +68,8 @@ s16le is the default. macOS Java Sound accepts signed 16-bit little-endian more 
 
 `ListenDemo` plays a tone through the chain to the output, or, with `--input`, copies a capture line to the output. The processing block is at most 256 frames; the line buffer stays at `--buffer-frames` (default 1024). `--vinyl-eq`, `--vinyl-bass`, `--vinyl-sat`, `--vinyl-noise`, and `--vinyl-wow` insert those effects in that order.
 
+`SplitSpeakerSink` takes that stereo block and writes the left channel to one `AudioSink` and the right channel to another. Each output is mono, or a stereo duplicate of its channel. Each side has a delay, in samples or milliseconds, on a buffer allocated up front. Changing the delay while audio is running slews to the new offset. `--left-target` and `--right-target` start two `pw-play --target <node>` processes instead of a Java Sound line. The default layout duplicates each channel into stereo. `--split-mono` sends one channel. `--left-delay-ms` and `--right-delay-ms` set the starting delays, up to two seconds.
+
 ### Run on a Mac
 
 JDK 17 or newer. From `audio-lab`:

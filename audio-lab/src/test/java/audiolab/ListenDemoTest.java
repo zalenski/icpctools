@@ -44,6 +44,11 @@ public class ListenDemoTest {
         assertFalse(options.vinylWow);
         assertEquals(VinylWowFlutter.DEFAULT_WOW_PERCENT, options.vinylWowDepth, 0.0);
         assertEquals(VinylWowFlutter.DEFAULT_FLUTTER_PERCENT, options.vinylFlutterDepth, 0.0);
+        assertNull(options.leftTarget);
+        assertNull(options.rightTarget);
+        assertEquals(0.0, options.leftDelayMs, 0.0);
+        assertEquals(0.0, options.rightDelayMs, 0.0);
+        assertFalse(options.splitMono);
     }
 
     @Test
@@ -163,5 +168,40 @@ public class ListenDemoTest {
         assertThrows(IllegalArgumentException.class, () -> {
             ListenDemo.parse(new String[] {"--vinyl-flutter-depth", "nope"});
         });
+        assertThrows(IllegalArgumentException.class, () -> {
+            ListenDemo.parse(new String[] {"--left-target", "only-left"});
+        });
+        assertThrows(IllegalArgumentException.class, () -> {
+            ListenDemo.parse(new String[] {"--left-target", "L", "--right-target", "R", "--channels", "1"});
+        });
+    }
+
+    @Test
+    public void splitTargetsBuildTwoPwPlayCommands() {
+        ListenDemo.Options options = ListenDemo.parse(new String[] {
+                "--left-target", "bluez_output.AA_BB_CC_DD_EE_01.1",
+                "--right-target=bluez_output.AA_BB_CC_DD_EE_02.1",
+                "--left-delay-ms", "12",
+                "--right-delay-ms=0",
+                "--split-mono",
+                "--encoding", "s32le"
+        });
+        assertEquals("bluez_output.AA_BB_CC_DD_EE_01.1", options.leftTarget);
+        assertEquals("bluez_output.AA_BB_CC_DD_EE_02.1", options.rightTarget);
+        assertEquals(12.0, options.leftDelayMs, 0.0);
+        assertEquals(0.0, options.rightDelayMs, 0.0);
+        assertTrue(options.splitMono);
+        assertEquals(PcmEncoding.S32LE, options.encoding);
+        AudioFormat mono = new AudioFormat(options.sampleRate, 1);
+        assertEquals(
+                java.util.List.of(
+                        "pw-play", "--raw", "--format", "s32", "--rate", "48000", "--channels", "1",
+                        "--target", options.leftTarget, "-"),
+                AudioProcess.pwPlay(mono, options.encoding, options.leftTarget));
+        assertEquals(
+                java.util.List.of(
+                        "pw-play", "--raw", "--format", "s32", "--rate", "48000", "--channels", "1",
+                        "--target", options.rightTarget, "-"),
+                AudioProcess.pwPlay(mono, options.encoding, options.rightTarget));
     }
 }

@@ -106,8 +106,19 @@ public final class AudioProcess implements AutoCloseable {
      * {@code pw-play --raw} reading PCM from stdin. The flags follow {@code format} and {@code encoding}.
      */
     public static List<String> pwPlay(AudioFormat format, PcmEncoding encoding) {
+        return pwPlay(format, encoding, null);
+    }
+
+    /**
+     * {@code pw-play --raw} with an optional {@code --target}.
+     * A null target plays to the default sink. {@code --target} takes a node name or object serial.
+     */
+    public static List<String> pwPlay(AudioFormat format, PcmEncoding encoding, String target) {
         if (format == null || encoding == null) {
             throw new IllegalArgumentException("format and encoding are required");
+        }
+        if (target != null && target.isEmpty()) {
+            throw new IllegalArgumentException("target");
         }
         String wire;
         if (encoding == PcmEncoding.S16LE) {
@@ -119,12 +130,22 @@ public final class AudioProcess implements AutoCloseable {
         } else {
             throw new IllegalArgumentException("encoding");
         }
+        if (target == null) {
+            return List.of(
+                    "pw-play",
+                    "--raw",
+                    "--format", wire,
+                    "--rate", Integer.toString(format.sampleRate()),
+                    "--channels", Integer.toString(format.channels()),
+                    "-");
+        }
         return List.of(
                 "pw-play",
                 "--raw",
                 "--format", wire,
                 "--rate", Integer.toString(format.sampleRate()),
                 "--channels", Integer.toString(format.channels()),
+                "--target", target,
                 "-");
     }
 

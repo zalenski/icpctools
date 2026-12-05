@@ -23,6 +23,9 @@ public class AudioProcessTest {
         assertEquals(
                 List.of("pw-play", "--raw", "--format", "f32", "--rate", "44100", "--channels", "1", "-"),
                 AudioProcess.pwPlay(new AudioFormat(44_100, 1), PcmEncoding.F32LE));
+        assertEquals(
+                List.of("pw-play", "--raw", "--format", "s32", "--rate", "48000", "--channels", "2", "--target", "bluez_output.Left", "-"),
+                AudioProcess.pwPlay(AudioFormat.DEFAULT, PcmEncoding.S32LE, "bluez_output.Left"));
     }
 
     @Test

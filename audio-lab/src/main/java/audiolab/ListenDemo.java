@@ -1,5 +1,7 @@
 package audiolab;
 
+import java.util.List;
+
 import javax.sound.sampled.AudioSystem;
 import javax.sound.sampled.Mixer;
 
@@ -70,6 +72,11 @@ public final class ListenDemo {
         long vinylSeed = VinylSurfaceNoise.DEFAULT_SEED;
         double vinylWowDepth = VinylWowFlutter.DEFAULT_WOW_PERCENT;
         double vinylFlutterDepth = VinylWowFlutter.DEFAULT_FLUTTER_PERCENT;
+        String leftTarget = null;
+        String rightTarget = null;
+        double leftDelayMs = 0.0;
+        double rightDelayMs = 0.0;
+        boolean splitMono = false;
         for (int i = 0; i < args.length; i++) {
             String arg = args[i];
             if (arg.equals("--list")) {
@@ -203,8 +210,49 @@ public final class ListenDemo {
                 if (!arg.startsWith("--vinyl-flutter-depth=")) {
                     i++;
                 }
+            } else if (arg.equals("--left-target") || arg.startsWith("--left-target=")) {
+                leftTarget = valueOf(args, i, "--left-target");
+                if (!arg.startsWith("--left-target=")) {
+                    i++;
+                }
+            } else if (arg.equals("--right-target") || arg.startsWith("--right-target=")) {
+                rightTarget = valueOf(args, i, "--right-target");
+                if (!arg.startsWith("--right-target=")) {
+                    i++;
+                }
+            } else if (arg.equals("--left-delay-ms") || arg.startsWith("--left-delay-ms=")) {
+                leftDelayMs = nonNegativeDouble(valueOf(args, i, "--left-delay-ms"), "--left-delay-ms");
+                if (!arg.startsWith("--left-delay-ms=")) {
+                    i++;
+                }
+            } else if (arg.equals("--right-delay-ms") || arg.startsWith("--right-delay-ms=")) {
+                rightDelayMs = nonNegativeDouble(valueOf(args, i, "--right-delay-ms"), "--right-delay-ms");
+                if (!arg.startsWith("--right-delay-ms=")) {
+                    i++;
+                }
+            } else if (arg.equals("--split-mono")) {
+                splitMono = true;
             } else {
                 throw new IllegalArgumentException("unknown argument: " + arg);
+            }
+        }
+        boolean split = leftTarget != null || rightTarget != null || splitMono || leftDelayMs != 0.0 || rightDelayMs != 0.0;
+        if (split) {
+            if (leftTarget == null || rightTarget == null) {
+                throw new IllegalArgumentException("--left-target and --right-target are both required");
+            }
+            if (channels != 2) {
+                throw new IllegalArgumentException("speaker split needs two channels");
+            }
+            if (outputName != null) {
+                throw new IllegalArgumentException("--output cannot be combined with --left-target");
+            }
+            int maxDelay = delayBudget(sampleRate);
+            if (delaySamples(leftDelayMs, sampleRate) > maxDelay) {
+                throw new IllegalArgumentException("--left-delay-ms is longer than 2 seconds");
+            }
+            if (delaySamples(rightDelayMs, sampleRate) > maxDelay) {
+                throw new IllegalArgumentException("--right-delay-ms is longer than 2 seconds");
             }
         }
         return new Options(
@@ -237,7 +285,12 @@ public final class ListenDemo {
                 vinylSeed,
                 vinylWow,
                 vinylWowDepth,
-                vinylFlutterDepth);
+                vinylFlutterDepth,
+                leftTarget,
+                rightTarget,
+                leftDelayMs,
+                rightDelayMs,
+                splitMono);
     }
 
     private static void run(Options options) {
@@ -248,6 +301,10 @@ public final class ListenDemo {
             blockFrames = 256;
         }
         float[] block = new float[format.sampleCount(blockFrames)];
+        if (options.leftTarget != null) {
+            runSplit(options, format, totalFrames, blockFrames, block);
+            return;
+        }
         JavaSoundSink sink = new JavaSoundSink(format, options.encoding, options.bufferFrames, options.outputName);
         try {
             AudioSource source;
@@ -269,6 +326,79 @@ public final class ListenDemo {
         } finally {
             sink.close();
         }
+    }
+
+    private static void runSplit(Options options, AudioFormat format, long totalFrames, int blockFrames, float[] block) {
+        SplitSpeakerSink.ChannelMode mode = SplitSpeakerSink.ChannelMode.DUPLICATE;
+        int outputChannels = 2;
+        if (options.splitMono) {
+            mode = SplitSpeakerSink.ChannelMode.MONO;
+            outputChannels = 1;
+        }
+        AudioFormat outputFormat = new AudioFormat(options.sampleRate, outputChannels);
+        int maxDelay = delayBudget(options.sampleRate);
+        int leftDelay = delaySamples(options.leftDelayMs, options.sampleRate);
+        int rightDelay = delaySamples(options.rightDelayMs, options.sampleRate);
+        List<String> leftCommand = AudioProcess.pwPlay(outputFormat, options.encoding, options.leftTarget);
+        List<String> rightCommand = AudioProcess.pwPlay(outputFormat, options.encoding, options.rightTarget);
+        System.out.println(String.join(" ", leftCommand));
+        System.out.println(String.join(" ", rightCommand));
+        AudioProcess left = AudioProcess.start(leftCommand, outputFormat, options.encoding, blockFrames, AudioProcess.StderrMode.INHERIT);
+        AudioProcess right;
+        try {
+            right = AudioProcess.start(rightCommand, outputFormat, options.encoding, blockFrames, AudioProcess.StderrMode.INHERIT);
+        } catch (RuntimeException ex) {
+            left.close();
+            throw ex;
+        }
+        try {
+            SplitSpeakerSink sink = new SplitSpeakerSink(
+                    format,
+                    left.sink(),
+                    right.sink(),
+                    mode,
+                    mode,
+                    leftDelay,
+                    rightDelay,
+                    maxDelay,
+                    blockFrames,
+                    SplitSpeakerSink.DEFAULT_SMOOTHING_SECONDS);
+            AudioSource source;
+            if (options.input) {
+                JavaSoundSource microphone = new JavaSoundSource(format, options.encoding, options.bufferFrames, options.inputName);
+                source = new LimitedSource(microphone, totalFrames);
+                System.out.println("Copying input to " + options.leftTarget + " and " + options.rightTarget + " for " + options.seconds + " s");
+            } else {
+                source = new ToneSource(format, options.hz, options.amplitude, totalFrames);
+                System.out.println("Playing " + options.hz + " Hz to " + options.leftTarget + " and " + options.rightTarget + " for " + options.seconds + " s");
+            }
+            try {
+                new AudioRunner(source, chain(format, options), sink).run(block);
+            } finally {
+                if (source instanceof LimitedSource) {
+                    ((LimitedSource) source).close();
+                }
+            }
+        } finally {
+            left.close();
+            right.close();
+        }
+    }
+
+    private static int delayBudget(int sampleRate) {
+        long samples = (long) sampleRate * 2L;
+        if (samples > SplitSpeakerSink.MAX_DELAY_SAMPLES) {
+            throw new IllegalArgumentException("sample rate is too high for the delay buffer");
+        }
+        return (int) samples;
+    }
+
+    private static int delaySamples(double millis, int sampleRate) {
+        double samples = millis * sampleRate / 1000.0;
+        if (samples > Integer.MAX_VALUE) {
+            throw new IllegalArgumentException("delay is too long");
+        }
+        return (int) Math.round(samples);
     }
 
     private static Processor chain(AudioFormat format, Options options) {
@@ -373,6 +503,19 @@ public final class ListenDemo {
         return args[index + 1];
     }
 
+    private static double nonNegativeDouble(String text, String flag) {
+        double value;
+        try {
+            value = Double.parseDouble(text);
+        } catch (NumberFormatException ex) {
+            throw new IllegalArgumentException(flag + " must be a number");
+        }
+        if (!Double.isFinite(value) || value < 0.0) {
+            throw new IllegalArgumentException(flag + " must be >= 0");
+        }
+        return value;
+    }
+
     private static double positiveDouble(String text, String flag) {
         double value;
         try {
@@ -468,7 +611,9 @@ public final class ListenDemo {
                 + " [--vinyl-sat] [--vinyl-drive D] [--vinyl-mix M] [--vinyl-side S]"
                 + " [--vinyl-noise] [--vinyl-hiss L] [--vinyl-crackle L] [--vinyl-crackle-rate HZ]"
                 + " [--vinyl-scratch] [--vinyl-seed N]"
-                + " [--vinyl-wow] [--vinyl-wow-depth P] [--vinyl-flutter-depth P]";
+                + " [--vinyl-wow] [--vinyl-wow-depth P] [--vinyl-flutter-depth P]"
+                + " [--left-target NODE] [--right-target NODE] [--left-delay-ms MS] [--right-delay-ms MS]"
+                + " [--split-mono]";
     }
 
     static final class Options {
@@ -502,6 +647,11 @@ public final class ListenDemo {
         final boolean vinylWow;
         final double vinylWowDepth;
         final double vinylFlutterDepth;
+        final String leftTarget;
+        final String rightTarget;
+        final double leftDelayMs;
+        final double rightDelayMs;
+        final boolean splitMono;
 
         Options(
                 boolean list,
@@ -533,7 +683,12 @@ public final class ListenDemo {
                 long vinylSeed,
                 boolean vinylWow,
                 double vinylWowDepth,
-                double vinylFlutterDepth) {
+                double vinylFlutterDepth,
+                String leftTarget,
+                String rightTarget,
+                double leftDelayMs,
+                double rightDelayMs,
+                boolean splitMono) {
             this.list = list;
             this.input = input;
             this.seconds = seconds;
@@ -564,6 +719,11 @@ public final class ListenDemo {
             this.vinylWow = vinylWow;
             this.vinylWowDepth = vinylWowDepth;
             this.vinylFlutterDepth = vinylFlutterDepth;
+            this.leftTarget = leftTarget;
+            this.rightTarget = rightTarget;
+            this.leftDelayMs = leftDelayMs;
+            this.rightDelayMs = rightDelayMs;
+            this.splitMono = splitMono;
         }
     }
 
