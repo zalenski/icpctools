@@ -1,0 +1,121 @@
+package audiolab;
+
+/**
+ * Converts between interleaved floats and little-endian PCM bytes.
+ * Callers own both arrays. These methods do not allocate.
+ * s16 clips each sample to [-1, 1] and maps that range onto [-32767, 32767].
+ * f32 copies the float bits and does not clip.
+ */
+public final class Pcm {
+    private Pcm() {
+    }
+
+    public static void encode(PcmEncoding encoding, float[] samples, int sampleCount, byte[] dest) {
+        if (encoding == null) {
+            throw new IllegalArgumentException("encoding");
+        }
+        if (samples == null || dest == null) {
+            throw new IllegalArgumentException("buffers");
+        }
+        if (sampleCount < 0 || sampleCount > samples.length) {
+            throw new IllegalArgumentException("sampleCount");
+        }
+        if (encoding == PcmEncoding.S16LE) {
+            encodeS16(samples, sampleCount, dest);
+        } else if (encoding == PcmEncoding.F32LE) {
+            encodeF32(samples, sampleCount, dest);
+        } else {
+            throw new IllegalArgumentException("encoding");
+        }
+    }
+
+    public static void decode(PcmEncoding encoding, byte[] source, int sampleCount, float[] dest) {
+        if (encoding == null) {
+            throw new IllegalArgumentException("encoding");
+        }
+        if (source == null || dest == null) {
+            throw new IllegalArgumentException("buffers");
+        }
+        if (sampleCount < 0 || sampleCount > dest.length) {
+            throw new IllegalArgumentException("sampleCount");
+        }
+        if (encoding == PcmEncoding.S16LE) {
+            decodeS16(source, sampleCount, dest);
+        } else if (encoding == PcmEncoding.F32LE) {
+            decodeF32(source, sampleCount, dest);
+        } else {
+            throw new IllegalArgumentException("encoding");
+        }
+    }
+
+    /**
+     * Clips to [-1, 1], then rounds onto a signed 16-bit code.
+     * +1 becomes 32767 and -1 becomes -32767, so both round-trip to full scale.
+     */
+    public static int floatToS16(float sample) {
+        if (sample >= 1.0f) {
+            return 32767;
+        }
+        if (sample <= -1.0f) {
+            return -32767;
+        }
+        return Math.round(sample * 32767.0f);
+    }
+
+    private static void encodeS16(float[] samples, int sampleCount, byte[] dest) {
+        if ((long) sampleCount * 2L > dest.length) {
+            throw new IllegalArgumentException("destination is shorter than the block");
+        }
+        int offset = 0;
+        for (int i = 0; i < sampleCount; i++) {
+            int value = floatToS16(samples[i]);
+            dest[offset] = (byte) value;
+            dest[offset + 1] = (byte) (value >> 8);
+            offset += 2;
+        }
+    }
+
+    private static void decodeS16(byte[] source, int sampleCount, float[] dest) {
+        if ((long) sampleCount * 2L > source.length) {
+            throw new IllegalArgumentException("source is shorter than the block");
+        }
+        int offset = 0;
+        for (int i = 0; i < sampleCount; i++) {
+            int lo = source[offset] & 0xff;
+            int hi = source[offset + 1];
+            int value = (hi << 8) | lo;
+            dest[i] = value / 32767.0f;
+            offset += 2;
+        }
+    }
+
+    private static void encodeF32(float[] samples, int sampleCount, byte[] dest) {
+        if ((long) sampleCount * 4L > dest.length) {
+            throw new IllegalArgumentException("destination is shorter than the block");
+        }
+        int offset = 0;
+        for (int i = 0; i < sampleCount; i++) {
+            int bits = Float.floatToRawIntBits(samples[i]);
+            dest[offset] = (byte) bits;
+            dest[offset + 1] = (byte) (bits >> 8);
+            dest[offset + 2] = (byte) (bits >> 16);
+            dest[offset + 3] = (byte) (bits >> 24);
+            offset += 4;
+        }
+    }
+
+    private static void decodeF32(byte[] source, int sampleCount, float[] dest) {
+        if ((long) sampleCount * 4L > source.length) {
+            throw new IllegalArgumentException("source is shorter than the block");
+        }
+        int offset = 0;
+        for (int i = 0; i < sampleCount; i++) {
+            int bits = (source[offset] & 0xff)
+                    | ((source[offset + 1] & 0xff) << 8)
+                    | ((source[offset + 2] & 0xff) << 16)
+                    | ((source[offset + 3] & 0xff) << 24);
+            dest[i] = Float.intBitsToFloat(bits);
+            offset += 4;
+        }
+    }
+}

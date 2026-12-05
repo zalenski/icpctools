@@ -30,6 +30,35 @@ long frames = runner.run(block);
 
 At 48 kHz, 256 frames is about 5.3 ms.
 
+## Byte streams
+
+`StreamSource` and `StreamSink` move those float blocks across an `InputStream` or `OutputStream` (stdin, stdout, or a subprocess pipe). The edge format is `AudioFormat` plus a `PcmEncoding`:
+
+| Encoding | Bytes | Conversion |
+| --- | --- | --- |
+| `S16LE` | 2, little-endian signed | Clip to [-1, 1], then round onto [-32767, 32767]. +1 and -1 round-trip to full scale. |
+| `F32LE` | 4, little-endian float | Bit copy. Values outside [-1, 1] are kept. |
+
+Sample rate and channel count are set on the endpoint. Nothing here resamples. A read accumulates partial `InputStream` results until it has a whole frame or hits end of stream. A trailing partial frame is dropped. The next read then returns `-1`. Byte buffers are allocated once, with the block size passed to the constructor.
+
+`AudioProcess` starts a `ProcessBuilder` command and exposes the child stdin as a sink and stdout as a source. Stderr is either inherited or drained on a daemon thread, and it is not mixed into the PCM. `close()` closes both pipes, waits, and destroys the process if it is still alive.
+
+```text
+AudioFormat format = AudioFormat.DEFAULT;
+PcmEncoding encoding = PcmEncoding.S16LE;
+int framesPerBlock = 256;
+
+AudioProcess airplay = AudioProcess.start(
+        AudioProcess.shairportStdout(), format, encoding, framesPerBlock, AudioProcess.StderrMode.DRAIN);
+AudioProcess speakers = AudioProcess.start(
+        AudioProcess.pwPlay(format, encoding), format, encoding, framesPerBlock, AudioProcess.StderrMode.INHERIT);
+
+float[] block = new float[format.sampleCount(framesPerBlock)];
+new AudioRunner(airplay.source(), new ProcessorChain(), speakers.sink()).run(block);
+```
+
+`shairportStdout()` is `shairport-sync -o stdout`. `pwPlay` is `pw-play --raw --format s16|f32 --rate <rate> --channels <channels> -`. Closing the sink sends EOF to the child.
+
 ## Build
 
 JDK 17 or newer.
@@ -43,7 +72,7 @@ The wrapper downloads Gradle 8.12.1 on first use. A JDK that already has Gradle 
 
 ## Planned steps
 
-1. **Core** (this tree): format, source, sink, processor, chain, runner, tone, noise, and float-block tests.
-2. Stream source and sink over `InputStream` / `OutputStream` (stdin, stdout, and subprocesses such as `shairport-sync -o stdout` and `pw-play`), with s16le and f32le conversion.
+1. **Core** (done): format, source, sink, processor, chain, runner, tone, noise, and float-block tests.
+2. **Byte streams** (done): `StreamSource` / `StreamSink` for s16le and f32le, and `AudioProcess` for a subprocess such as `shairport-sync -o stdout` or `pw-play`.
 3. Java Sound source and sink (`TargetDataLine` / `SourceDataLine`) and a listen demo. Tests skip when no audio device is present.
 4. LP emulator, one commit at a time: frequency response, mono bass with limited channel separation, saturation, noise and crackle (mostly correlated between the channels), wow and flutter, and a bypass for A/B listening.
