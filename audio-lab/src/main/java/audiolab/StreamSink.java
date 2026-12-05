@@ -6,7 +6,7 @@ import java.io.UncheckedIOException;
 
 /**
  * Writes caller-owned float blocks as little-endian PCM to an {@link OutputStream}.
- * s16 samples outside [-1, 1] are clipped. The byte buffer is allocated once.
+ * s16 and s32 samples outside [-1, 1] are clipped. The byte buffer is allocated once.
  */
 public final class StreamSink implements AudioSink, AutoCloseable {
     private final AudioFormat format;

@@ -52,6 +52,77 @@ public class StreamPcmTest {
     }
 
     @Test
+    public void s32RoundTripScalesByTwoToThe31AndClipsPlusOne() {
+        AudioFormat format = new AudioFormat(48_000, 2);
+        float[] input = new float[] {1.0f, -1.0f, 0.5f, 0.25f, 2.0f, -2.0f, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY};
+        assertEquals(Integer.MAX_VALUE, Pcm.floatToS32(1.0f));
+        assertEquals(Integer.MAX_VALUE, Pcm.floatToS32(2.0f));
+        assertEquals(Integer.MAX_VALUE, Pcm.floatToS32(Float.POSITIVE_INFINITY));
+        assertEquals(Integer.MIN_VALUE, Pcm.floatToS32(-1.0f));
+        assertEquals(Integer.MIN_VALUE, Pcm.floatToS32(-2.0f));
+        assertEquals(Integer.MIN_VALUE, Pcm.floatToS32(Float.NEGATIVE_INFINITY));
+        assertEquals(1_073_741_824, Pcm.floatToS32(0.5f));
+        assertEquals(536_870_912, Pcm.floatToS32(0.25f));
+        assertEquals(0, Pcm.floatToS32(0.0f));
+        assertEquals(0, Pcm.floatToS32(Float.NaN));
+
+        byte[] encoded = encode(format, PcmEncoding.S32LE, input, 4);
+        assertEquals(32, encoded.length);
+        assertEquals(Integer.MAX_VALUE, code32(encoded, 0));
+        assertEquals(Integer.MIN_VALUE, code32(encoded, 4));
+        assertEquals(1_073_741_824, code32(encoded, 8));
+        assertEquals(536_870_912, code32(encoded, 12));
+        assertEquals((byte) 0xff, encoded[0]);
+        assertEquals((byte) 0xff, encoded[1]);
+        assertEquals((byte) 0xff, encoded[2]);
+        assertEquals((byte) 0x7f, encoded[3]);
+        assertEquals((byte) 0x00, encoded[4]);
+        assertEquals((byte) 0x00, encoded[5]);
+        assertEquals((byte) 0x00, encoded[6]);
+        assertEquals((byte) 0x80, encoded[7]);
+
+        float[] output = new float[input.length];
+        for (int i = 0; i < output.length; i++) {
+            output[i] = 9f;
+        }
+        StreamSource source = new StreamSource(format, PcmEncoding.S32LE, new ByteArrayInputStream(encoded), 8);
+        assertEquals(4, source.read(output));
+        assertEquals(1.0f, output[0], 0f);
+        assertEquals(-1.0f, output[1], 0f);
+        assertEquals(0.5f, output[2], 0f);
+        assertEquals(0.25f, output[3], 0f);
+        assertEquals(1.0f, output[4], 0f);
+        assertEquals(-1.0f, output[5], 0f);
+        assertEquals(1.0f, output[6], 0f);
+        assertEquals(-1.0f, output[7], 0f);
+        output[0] = 9f;
+        assertEquals(-1, source.read(output));
+        assertEquals(9f, output[0], 0f);
+        source.close();
+    }
+
+    @Test
+    public void s32PartialReadsAssembleWholeFramesAndDropATrailingPartial() {
+        AudioFormat format = new AudioFormat(48_000, 1);
+        float[] input = new float[] {0.5f, -0.25f, 0.125f, -1.0f};
+        byte[] encoded = encode(format, PcmEncoding.S32LE, input, input.length);
+        float[] oneByte = readFully(format, PcmEncoding.S32LE, new CappedInputStream(encoded, 1), 4);
+        float[] direct = readFully(format, PcmEncoding.S32LE, encoded, 4);
+        assertArrayEquals(direct, oneByte, 0f);
+
+        byte[] raw = new byte[] {0x00, 0x00, 0x00, 0x40, 0x55};
+        float[] block = new float[] {3f, 3f, 3f, 3f};
+        StreamSource source = new StreamSource(format, PcmEncoding.S32LE, new ByteArrayInputStream(raw), 4);
+        assertEquals(1, source.read(block));
+        assertEquals(0.5f, block[0], 0f);
+        assertEquals(3f, block[1], 0f);
+        block[0] = 3f;
+        assertEquals(-1, source.read(block));
+        assertEquals(3f, block[0], 0f);
+        source.close();
+    }
+
+    @Test
     public void f32RoundTripIsBitExactAndDoesNotClip() {
         AudioFormat format = new AudioFormat(44_100, 1);
         float[] input = new float[] {0f, -0.5f, 1f, 2.5f, -4f};
@@ -203,6 +274,13 @@ public class StreamPcmTest {
         int lo = encoded[offset] & 0xff;
         int hi = encoded[offset + 1];
         return (hi << 8) | lo;
+    }
+
+    private static int code32(byte[] encoded, int offset) {
+        return (encoded[offset] & 0xff)
+                | ((encoded[offset + 1] & 0xff) << 8)
+                | ((encoded[offset + 2] & 0xff) << 16)
+                | ((encoded[offset + 3] & 0xff) << 24);
     }
 
     /**

@@ -56,7 +56,7 @@ public class ListenDemoTest {
                 "--rate", "44100",
                 "--channels=1",
                 "--buffer-frames", "512",
-                "--encoding", "f32le",
+                "--encoding", "s32le",
                 "--output=MacBook Pro Speakers",
                 "--input-name", "Mic",
                 "--vinyl-eq",
@@ -86,7 +86,7 @@ public class ListenDemoTest {
         assertEquals(44_100, options.sampleRate);
         assertEquals(1, options.channels);
         assertEquals(512, options.bufferFrames);
-        assertEquals(PcmEncoding.F32LE, options.encoding);
+        assertEquals(PcmEncoding.S32LE, options.encoding);
         assertEquals("MacBook Pro Speakers", options.outputName);
         assertEquals("Mic", options.inputName);
         assertTrue(options.vinylEq);

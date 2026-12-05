@@ -147,26 +147,28 @@ Current `scripts/shairport-sync.conf` on the commit above, stdout section:
 
 Stdout and the pipe backend are static by default: nothing in the byte stream says the format changed. If `output_rate` or `output_format` is `"auto"` or a list, Shairport Sync may switch to follow the input and not tell the reader. Pin one rate, one format, and one channel count.
 
-`audio-lab` accepts only `s16le` and `f32le`. It does not accept `S32_LE`, which is the AirPlay 2 stdout default. Pin `S16_LE`. There is no resampler, so the Java `AudioFormat` must use that same rate and two channels. The library default is 48000 Hz stereo, which matches an AirPlay 2 build once the format is forced to 16-bit. A classic build defaults to 44100 Hz, so pass 44100 explicitly.
+`audio-lab` reads `s16le`, `s32le`, and `f32le`. For AirPlay 2, pin `S32_LE`. That is the stdout default, and Shairport Sync's own format selection uses the deepest format while volume control is active (`scripts/shairport-sync.conf`, "Format Selection"). Stdout has no mixer, so that volume is applied in software. A 32-bit sample keeps more of the source after the attenuation. `S16_LE` stays the fallback: it is the classic AirPlay default, and it is what to use when a later stage cannot take 32-bit PCM.
+
+There is no resampler, so the Java `AudioFormat` must use the same rate and two channels. The library default is 48000 Hz stereo, which matches an AirPlay 2 build pinned to `S32_LE`. A classic build defaults to 44100 Hz `S16_LE`, so pass 44100 and `s16le` on that path.
 
 ```text
 stdout =
 {
   output_rate = 48000;
-  output_format = "S16_LE";
+  output_format = "S32_LE";
   output_channels = 2;
 };
 ```
 
-Use `44100` in both places if you pin classic AirPlay's rate instead.
+Use `44100` and `"S16_LE"` in both places if you pin classic AirPlay instead.
 
-`pw-play` for that pin, which is what `AudioProcess.pwPlay` emits for `S16LE` at 48000 Hz stereo:
+`pw-play` for the AirPlay 2 pin, which is what `AudioProcess.pwPlay` emits for `S32LE` at 48000 Hz stereo:
 
 ```bash
-pw-play --raw --format s16 --rate 48000 --channels 2 -
+pw-play --raw --format s32 --rate 48000 --channels 2 -
 ```
 
-`f32` is the other `--format` value, for `F32LE` only. Do not point it at Shairport's `S16_LE` stdout.
+The Java side is `PcmEncoding.S32LE` with `new AudioFormat(48000, 2)`. `ListenDemo` takes `--encoding s32le`. The `S16_LE` fallback is `--format s16` with `PcmEncoding.S16LE`. `f32` is for `F32LE` only. Do not point it at Shairport's integer stdout.
 
 ### Install and run
 

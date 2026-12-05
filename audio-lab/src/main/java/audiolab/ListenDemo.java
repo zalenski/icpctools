@@ -450,15 +450,18 @@ public final class ListenDemo {
         if (text.equalsIgnoreCase("s16le")) {
             return PcmEncoding.S16LE;
         }
+        if (text.equalsIgnoreCase("s32le")) {
+            return PcmEncoding.S32LE;
+        }
         if (text.equalsIgnoreCase("f32le")) {
             return PcmEncoding.F32LE;
         }
-        throw new IllegalArgumentException("encoding must be s16le or f32le");
+        throw new IllegalArgumentException("encoding must be s16le, s32le, or f32le");
     }
 
     private static String usage() {
         return "Usage: ListenDemo [--list] [--input] [--seconds N] [--hz F] [--amplitude A]"
-                + " [--rate R] [--channels C] [--buffer-frames N] [--encoding s16le|f32le]"
+                + " [--rate R] [--channels C] [--buffer-frames N] [--encoding s16le|s32le|f32le]"
                 + " [--output NAME] [--input-name NAME]"
                 + " [--vinyl-eq] [--vinyl-low HZ] [--vinyl-high HZ]"
                 + " [--vinyl-bass] [--vinyl-crossover HZ] [--vinyl-crosstalk DB]"

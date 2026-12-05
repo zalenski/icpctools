@@ -96,7 +96,7 @@ public final class AudioProcess implements AutoCloseable {
     }
 
     /**
-     * {@code shairport-sync -o stdout}. The usual stdout payload is s16le at the rate Shairport was built for.
+     * {@code shairport-sync -o stdout}. The bytes are raw PCM at the rate and format in Shairport's config.
      */
     public static List<String> shairportStdout() {
         return List.of("shairport-sync", "-o", "stdout");
@@ -112,6 +112,8 @@ public final class AudioProcess implements AutoCloseable {
         String wire;
         if (encoding == PcmEncoding.S16LE) {
             wire = "s16";
+        } else if (encoding == PcmEncoding.S32LE) {
+            wire = "s32";
         } else if (encoding == PcmEncoding.F32LE) {
             wire = "f32";
         } else {

@@ -7,7 +7,7 @@ import javax.sound.sampled.TargetDataLine;
 
 /**
  * Maps the lab's float format onto a Java Sound line format.
- * Lines are little-endian PCM. s16le is signed 16-bit; f32le is {@link Encoding#PCM_FLOAT}.
+ * Lines are little-endian PCM. s16le and s32le are signed integer; f32le is {@link Encoding#PCM_FLOAT}.
  * These methods do not open a device.
  */
 public final class JavaSoundFormats {
@@ -23,6 +23,9 @@ public final class JavaSoundFormats {
         if (encoding == PcmEncoding.S16LE) {
             lineEncoding = Encoding.PCM_SIGNED;
             bits = 16;
+        } else if (encoding == PcmEncoding.S32LE) {
+            lineEncoding = Encoding.PCM_SIGNED;
+            bits = 32;
         } else if (encoding == PcmEncoding.F32LE) {
             lineEncoding = Encoding.PCM_FLOAT;
             bits = 32;

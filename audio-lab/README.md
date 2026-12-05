@@ -37,6 +37,7 @@ At 48 kHz, 256 frames is about 5.3 ms.
 | Encoding | Bytes | Conversion |
 | --- | --- | --- |
 | `S16LE` | 2, little-endian signed | Clip to [-1, 1], then round onto [-32767, 32767]. +1 and -1 round-trip to full scale. |
+| `S32LE` | 4, little-endian signed | Clip to [-1, 1], then scale by 2^31. +1 becomes 2147483647 so it does not overflow; -1 becomes -2147483648. Both decode back to full scale in float32. |
 | `F32LE` | 4, little-endian float | Bit copy. Values outside [-1, 1] are kept. |
 
 Sample rate and channel count are set on the endpoint. Nothing here resamples. A read accumulates partial `InputStream` results until it has a whole frame or hits end of stream. A trailing partial frame is dropped. The next read then returns `-1`. Byte buffers are allocated once, with the block size passed to the constructor.
@@ -57,11 +58,11 @@ float[] block = new float[format.sampleCount(framesPerBlock)];
 new AudioRunner(airplay.source(), new ProcessorChain(), speakers.sink()).run(block);
 ```
 
-`shairportStdout()` is `shairport-sync -o stdout`. `pwPlay` is `pw-play --raw --format s16|f32 --rate <rate> --channels <channels> -`. Closing the sink sends EOF to the child.
+`shairportStdout()` is `shairport-sync -o stdout`. `pwPlay` is `pw-play --raw --format s16|s32|f32 --rate <rate> --channels <channels> -`. Closing the sink sends EOF to the child.
 
 ## Java Sound
 
-`JavaSoundSource` reads a `TargetDataLine` and `JavaSoundSink` writes a `SourceDataLine`. Both convert to the float blocks with the same s16le and f32le rules as the byte streams. `bufferFrames` is the line buffer and the largest block `read` or `write` accepts. A null mixer name uses the platform default. A name match is case-insensitive: an exact name wins, otherwise one substring match. Several matches is an error.
+`JavaSoundSource` reads a `TargetDataLine` and `JavaSoundSink` writes a `SourceDataLine`. Both convert to the float blocks with the same s16le, s32le, and f32le rules as the byte streams. s32le is signed 32-bit PCM, not `PCM_FLOAT`. `bufferFrames` is the line buffer and the largest block `read` or `write` accepts. A null mixer name uses the platform default. A name match is case-insensitive: an exact name wins, otherwise one substring match. Several matches is an error.
 
 s16le is the default. macOS Java Sound accepts signed 16-bit little-endian more reliably than `PCM_FLOAT`.
 
@@ -156,7 +157,7 @@ The wrapper downloads Gradle 8.12.1 on first use. A JDK that already has Gradle 
 ## Planned steps
 
 1. **Core** (done): format, source, sink, processor, chain, runner, tone, noise, and float-block tests.
-2. **Byte streams** (done): `StreamSource` / `StreamSink` for s16le and f32le, and `AudioProcess` for a subprocess such as `shairport-sync -o stdout` or `pw-play`.
+2. **Byte streams** (done): `StreamSource` / `StreamSink` for s16le, s32le, and f32le, and `AudioProcess` for a subprocess such as `shairport-sync -o stdout` or `pw-play`.
 3. **Java Sound** (done): `JavaSoundSource` / `JavaSoundSink` and `ListenDemo`. Device tests skip when no mixer or line is available.
 4. LP emulator, one commit at a time:
    - **Frequency response** (done): `VinylFrequencyResponse`, plus shared `Biquad` and `SmoothedParameter`. `--vinyl-eq` in `ListenDemo`. Each processor has its own bypass.

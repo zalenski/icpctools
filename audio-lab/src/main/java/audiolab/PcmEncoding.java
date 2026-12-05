@@ -7,6 +7,11 @@ package audiolab;
 public enum PcmEncoding {
     /** Signed 16-bit little-endian. Full-scale float is about +/-1. */
     S16LE(2),
+    /**
+     * Signed 32-bit little-endian. Full scale is {@code 2^31}, and +1 clips
+     * to {@code 2^31 - 1} so the code stays inside a signed int.
+     */
+    S32LE(4),
     /** IEEE 754 binary32, little-endian. Values are not clipped. */
     F32LE(4);
 
