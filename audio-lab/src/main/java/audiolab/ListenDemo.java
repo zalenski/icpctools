@@ -44,6 +44,7 @@ public final class ListenDemo {
         boolean input = false;
         boolean vinylEq = false;
         boolean vinylBass = false;
+        boolean vinylSat = false;
         double seconds = 3.0;
         double hz = 440.0;
         float amplitude = 0.2f;
@@ -57,6 +58,9 @@ public final class ListenDemo {
         double vinylHighHz = VinylFrequencyResponse.DEFAULT_HIGH_CUT_HZ;
         double vinylCrossoverHz = VinylMonoBass.DEFAULT_CROSSOVER_HZ;
         double vinylCrosstalkDb = VinylMonoBass.DEFAULT_CROSSTALK_DB;
+        double vinylDrive = VinylSaturation.DEFAULT_DRIVE;
+        double vinylMix = VinylSaturation.DEFAULT_MIX;
+        double vinylSide = VinylSaturation.DEFAULT_SIDE;
         for (int i = 0; i < args.length; i++) {
             String arg = args[i];
             if (arg.equals("--list")) {
@@ -67,6 +71,8 @@ public final class ListenDemo {
                 vinylEq = true;
             } else if (arg.equals("--vinyl-bass")) {
                 vinylBass = true;
+            } else if (arg.equals("--vinyl-sat")) {
+                vinylSat = true;
             } else if (arg.equals("--help")) {
                 throw new IllegalArgumentException("ListenDemo");
             } else if (arg.equals("--seconds") || arg.startsWith("--seconds=")) {
@@ -137,6 +143,21 @@ public final class ListenDemo {
                 if (!arg.startsWith("--vinyl-crosstalk=")) {
                     i++;
                 }
+            } else if (arg.equals("--vinyl-drive") || arg.startsWith("--vinyl-drive=")) {
+                vinylDrive = unitRange(valueOf(args, i, "--vinyl-drive"), "--vinyl-drive", VinylSaturation.MAX_DRIVE);
+                if (!arg.startsWith("--vinyl-drive=")) {
+                    i++;
+                }
+            } else if (arg.equals("--vinyl-mix") || arg.startsWith("--vinyl-mix=")) {
+                vinylMix = unitRange(valueOf(args, i, "--vinyl-mix"), "--vinyl-mix", 1.0);
+                if (!arg.startsWith("--vinyl-mix=")) {
+                    i++;
+                }
+            } else if (arg.equals("--vinyl-side") || arg.startsWith("--vinyl-side=")) {
+                vinylSide = unitRange(valueOf(args, i, "--vinyl-side"), "--vinyl-side", 1.0);
+                if (!arg.startsWith("--vinyl-side=")) {
+                    i++;
+                }
             } else {
                 throw new IllegalArgumentException("unknown argument: " + arg);
             }
@@ -158,7 +179,11 @@ public final class ListenDemo {
                 vinylHighHz,
                 vinylBass,
                 vinylCrossoverHz,
-                vinylCrosstalkDb);
+                vinylCrosstalkDb,
+                vinylSat,
+                vinylDrive,
+                vinylMix,
+                vinylSide);
     }
 
     private static void run(Options options) {
@@ -193,26 +218,33 @@ public final class ListenDemo {
     }
 
     private static Processor chain(AudioFormat format, Options options) {
-        Processor eq = null;
-        Processor bass = null;
+        Processor[] stages = new Processor[3];
+        int count = 0;
         if (options.vinylEq) {
-            eq = new VinylFrequencyResponse(format, options.vinylLowHz, options.vinylHighHz);
+            stages[count] = new VinylFrequencyResponse(format, options.vinylLowHz, options.vinylHighHz);
+            count++;
             System.out.println("Vinyl frequency response " + options.vinylLowHz + " Hz to " + options.vinylHighHz + " Hz");
         }
         if (options.vinylBass) {
-            bass = new VinylMonoBass(format, options.vinylCrossoverHz, options.vinylCrosstalkDb);
+            stages[count] = new VinylMonoBass(format, options.vinylCrossoverHz, options.vinylCrosstalkDb);
+            count++;
             System.out.println("Vinyl mono bass at " + options.vinylCrossoverHz + " Hz, crosstalk " + options.vinylCrosstalkDb + " dB");
         }
-        if (eq != null && bass != null) {
-            return new ProcessorChain(eq, bass);
+        if (options.vinylSat) {
+            stages[count] = new VinylSaturation(format, options.vinylDrive, options.vinylMix, options.vinylSide);
+            count++;
+            System.out.println("Vinyl saturation drive " + options.vinylDrive + ", mix " + options.vinylMix + ", side " + options.vinylSide);
         }
-        if (eq != null) {
-            return new ProcessorChain(eq);
+        if (count == 0) {
+            return new ProcessorChain();
         }
-        if (bass != null) {
-            return new ProcessorChain(bass);
+        if (count == 1) {
+            return new ProcessorChain(stages[0]);
         }
-        return new ProcessorChain();
+        if (count == 2) {
+            return new ProcessorChain(stages[0], stages[1]);
+        }
+        return new ProcessorChain(stages[0], stages[1], stages[2]);
     }
 
     private static void listMixers() {
@@ -297,6 +329,19 @@ public final class ListenDemo {
         return value;
     }
 
+    private static double unitRange(String text, String flag, double max) {
+        double value;
+        try {
+            value = Double.parseDouble(text);
+        } catch (NumberFormatException ex) {
+            throw new IllegalArgumentException(flag + " must be a number");
+        }
+        if (!Double.isFinite(value) || value < 0.0 || value > max) {
+            throw new IllegalArgumentException(flag + " must be in [0, " + max + "]");
+        }
+        return value;
+    }
+
     private static int positiveInt(String text, String flag) {
         int value;
         try {
@@ -325,7 +370,8 @@ public final class ListenDemo {
                 + " [--rate R] [--channels C] [--buffer-frames N] [--encoding s16le|f32le]"
                 + " [--output NAME] [--input-name NAME]"
                 + " [--vinyl-eq] [--vinyl-low HZ] [--vinyl-high HZ]"
-                + " [--vinyl-bass] [--vinyl-crossover HZ] [--vinyl-crosstalk DB]";
+                + " [--vinyl-bass] [--vinyl-crossover HZ] [--vinyl-crosstalk DB]"
+                + " [--vinyl-sat] [--vinyl-drive D] [--vinyl-mix M] [--vinyl-side S]";
     }
 
     static final class Options {
@@ -346,6 +392,10 @@ public final class ListenDemo {
         final boolean vinylBass;
         final double vinylCrossoverHz;
         final double vinylCrosstalkDb;
+        final boolean vinylSat;
+        final double vinylDrive;
+        final double vinylMix;
+        final double vinylSide;
 
         Options(
                 boolean list,
@@ -364,7 +414,11 @@ public final class ListenDemo {
                 double vinylHighHz,
                 boolean vinylBass,
                 double vinylCrossoverHz,
-                double vinylCrosstalkDb) {
+                double vinylCrosstalkDb,
+                boolean vinylSat,
+                double vinylDrive,
+                double vinylMix,
+                double vinylSide) {
             this.list = list;
             this.input = input;
             this.seconds = seconds;
@@ -382,6 +436,10 @@ public final class ListenDemo {
             this.vinylBass = vinylBass;
             this.vinylCrossoverHz = vinylCrossoverHz;
             this.vinylCrosstalkDb = vinylCrosstalkDb;
+            this.vinylSat = vinylSat;
+            this.vinylDrive = vinylDrive;
+            this.vinylMix = vinylMix;
+            this.vinylSide = vinylSide;
         }
     }
 

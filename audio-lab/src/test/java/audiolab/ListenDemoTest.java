@@ -31,6 +31,10 @@ public class ListenDemoTest {
         assertFalse(options.vinylBass);
         assertEquals(VinylMonoBass.DEFAULT_CROSSOVER_HZ, options.vinylCrossoverHz, 0.0);
         assertEquals(VinylMonoBass.DEFAULT_CROSSTALK_DB, options.vinylCrosstalkDb, 0.0);
+        assertFalse(options.vinylSat);
+        assertEquals(VinylSaturation.DEFAULT_DRIVE, options.vinylDrive, 0.0);
+        assertEquals(VinylSaturation.DEFAULT_MIX, options.vinylMix, 0.0);
+        assertEquals(VinylSaturation.DEFAULT_SIDE, options.vinylSide, 0.0);
     }
 
     @Test
@@ -51,7 +55,11 @@ public class ListenDemoTest {
                 "--vinyl-high=9000",
                 "--vinyl-bass",
                 "--vinyl-crossover", "120",
-                "--vinyl-crosstalk=-18"
+                "--vinyl-crosstalk=-18",
+                "--vinyl-sat",
+                "--vinyl-drive", "1.2",
+                "--vinyl-mix=0.5",
+                "--vinyl-side", "0.7"
         });
         assertTrue(options.input);
         assertEquals(5.0, options.seconds, 0.0);
@@ -69,6 +77,10 @@ public class ListenDemoTest {
         assertTrue(options.vinylBass);
         assertEquals(120.0, options.vinylCrossoverHz, 0.0);
         assertEquals(-18.0, options.vinylCrosstalkDb, 0.0);
+        assertTrue(options.vinylSat);
+        assertEquals(1.2, options.vinylDrive, 0.0);
+        assertEquals(0.5, options.vinylMix, 0.0);
+        assertEquals(0.7, options.vinylSide, 0.0);
     }
 
     @Test
@@ -102,6 +114,15 @@ public class ListenDemoTest {
         });
         assertThrows(IllegalArgumentException.class, () -> {
             ListenDemo.parse(new String[] {"--vinyl-crosstalk=3"});
+        });
+        assertThrows(IllegalArgumentException.class, () -> {
+            ListenDemo.parse(new String[] {"--vinyl-drive", "-1"});
+        });
+        assertThrows(IllegalArgumentException.class, () -> {
+            ListenDemo.parse(new String[] {"--vinyl-mix=2"});
+        });
+        assertThrows(IllegalArgumentException.class, () -> {
+            ListenDemo.parse(new String[] {"--vinyl-side"});
         });
     }
 }

@@ -65,7 +65,7 @@ new AudioRunner(airplay.source(), new ProcessorChain(), speakers.sink()).run(blo
 
 s16le is the default. macOS Java Sound accepts signed 16-bit little-endian more reliably than `PCM_FLOAT`.
 
-`ListenDemo` plays a tone through the chain to the output, or, with `--input`, copies a capture line to the output. The processing block is at most 256 frames; the line buffer stays at `--buffer-frames` (default 1024). `--vinyl-eq` and `--vinyl-bass` insert those effects into the chain, frequency response first.
+`ListenDemo` plays a tone through the chain to the output, or, with `--input`, copies a capture line to the output. The processing block is at most 256 frames; the line buffer stays at `--buffer-frames` (default 1024). `--vinyl-eq`, `--vinyl-bass`, and `--vinyl-sat` insert those effects in that order.
 
 ### Run on a Mac
 
@@ -77,6 +77,8 @@ JDK 17 or newer. From `audio-lab`:
 ./gradlew run --args="--seconds 5 --hz 440 --output Speakers"
 ./gradlew run --args="--vinyl-eq --seconds 5 --hz 440"
 ./gradlew run --args="--vinyl-bass --seconds 5"
+./gradlew run --args="--vinyl-sat --seconds 5 --hz 440"
+./gradlew run --args="--vinyl-sat --vinyl-drive 1.2 --vinyl-mix 0.7 --vinyl-side 1"
 ./gradlew run --args="--vinyl-eq --vinyl-bass --vinyl-crossover 120 --vinyl-crosstalk=-20"
 ./gradlew run --args="--vinyl-eq --vinyl-low 40 --vinyl-high 8000 --input --seconds 10 --input-name Mic"
 ```
@@ -103,6 +105,14 @@ Playback does not need a privacy prompt. The first `--input` run does: allow the
 
 The crossover defaults to 150 Hz and can sit anywhere in the musical range of about 100–200 Hz. `--vinyl-bass` inserts the effect. `--vinyl-crossover` sets the corner in hertz. `--vinyl-crosstalk=-20` sets the bleed in dB (zero or negative; the `=` form keeps the minus sign attached). Both parameters slew, and `setBypassed` is the same bit-exact bypass as the frequency response.
 
+## Saturation
+
+`VinylSaturation` is a soft clip with a small offset, so the curve is not symmetric and a sine grows a 2nd harmonic along with a weaker 3rd. The shape is an offset `tanh` divided by its slope at zero, then given a makeup gain chosen so a sine around quarter-scale keeps its fundamental. Quiet passages stay within a few percent of unity gain, and peaks are rounded off instead of getting louder. A high-pass biquad strips the DC the offset would leave.
+
+There is no oversampling. The curve is smooth and the default drive is modest (0.45), so almost all of the added energy is the 2nd and 3rd harmonic. Those can alias only for content above Nyquist/3, and at this drive that folded energy is negligible beside the fundamental.
+
+`--vinyl-sat` inserts the effect after the frequency response and the mono bass. `--vinyl-drive` is 0 to 4, `--vinyl-mix` is the wet amount from 0 to 1, and `--vinyl-side` is 0 at the outer groove and 1 at the inner groove. Side position adds drive (`+1` at the inner groove) so distortion increases as the record plays inward. The three parameters slew, and bypass is bit-exact.
+
 ## Build
 
 JDK 17 or newer.
@@ -122,4 +132,5 @@ The wrapper downloads Gradle 8.12.1 on first use. A JDK that already has Gradle 
 4. LP emulator, one commit at a time:
    - **Frequency response** (done): `VinylFrequencyResponse`, plus shared `Biquad` and `SmoothedParameter`. `--vinyl-eq` in `ListenDemo`. Each processor has its own bypass.
    - **Mono bass** (done): `VinylMonoBass`. Lows sum to mono around a 150 Hz crossover; highs keep about -25 dB of crosstalk. `--vinyl-bass` in `ListenDemo`.
-   - Still to come: saturation, noise and crackle (mostly correlated between the channels), wow and flutter, and a chain bypass for A/B listening.
+   - **Saturation** (done): `VinylSaturation`. Asymmetric soft clip, drive, mix, and an inner-groove side position. `--vinyl-sat` in `ListenDemo`.
+   - Still to come: noise and crackle (mostly correlated between the channels), wow and flutter, and a chain bypass for A/B listening.
