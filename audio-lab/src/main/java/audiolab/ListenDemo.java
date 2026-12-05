@@ -47,6 +47,7 @@ public final class ListenDemo {
         boolean vinylSat = false;
         boolean vinylNoise = false;
         boolean vinylScratch = false;
+        boolean vinylWow = false;
         double seconds = 3.0;
         double hz = 440.0;
         float amplitude = 0.2f;
@@ -67,6 +68,8 @@ public final class ListenDemo {
         double vinylCrackle = VinylSurfaceNoise.DEFAULT_CRACKLE;
         double vinylCrackleRate = VinylSurfaceNoise.DEFAULT_CRACKLE_RATE;
         long vinylSeed = VinylSurfaceNoise.DEFAULT_SEED;
+        double vinylWowDepth = VinylWowFlutter.DEFAULT_WOW_PERCENT;
+        double vinylFlutterDepth = VinylWowFlutter.DEFAULT_FLUTTER_PERCENT;
         for (int i = 0; i < args.length; i++) {
             String arg = args[i];
             if (arg.equals("--list")) {
@@ -83,6 +86,8 @@ public final class ListenDemo {
                 vinylNoise = true;
             } else if (arg.equals("--vinyl-scratch")) {
                 vinylScratch = true;
+            } else if (arg.equals("--vinyl-wow")) {
+                vinylWow = true;
             } else if (arg.equals("--help")) {
                 throw new IllegalArgumentException("ListenDemo");
             } else if (arg.equals("--seconds") || arg.startsWith("--seconds=")) {
@@ -188,6 +193,16 @@ public final class ListenDemo {
                 if (!arg.startsWith("--vinyl-seed=")) {
                     i++;
                 }
+            } else if (arg.equals("--vinyl-wow-depth") || arg.startsWith("--vinyl-wow-depth=")) {
+                vinylWowDepth = unitRange(valueOf(args, i, "--vinyl-wow-depth"), "--vinyl-wow-depth", VinylWowFlutter.MAX_PERCENT);
+                if (!arg.startsWith("--vinyl-wow-depth=")) {
+                    i++;
+                }
+            } else if (arg.equals("--vinyl-flutter-depth") || arg.startsWith("--vinyl-flutter-depth=")) {
+                vinylFlutterDepth = unitRange(valueOf(args, i, "--vinyl-flutter-depth"), "--vinyl-flutter-depth", VinylWowFlutter.MAX_PERCENT);
+                if (!arg.startsWith("--vinyl-flutter-depth=")) {
+                    i++;
+                }
             } else {
                 throw new IllegalArgumentException("unknown argument: " + arg);
             }
@@ -219,7 +234,10 @@ public final class ListenDemo {
                 vinylCrackle,
                 vinylCrackleRate,
                 vinylScratch,
-                vinylSeed);
+                vinylSeed,
+                vinylWow,
+                vinylWowDepth,
+                vinylFlutterDepth);
     }
 
     private static void run(Options options) {
@@ -254,7 +272,7 @@ public final class ListenDemo {
     }
 
     private static Processor chain(AudioFormat format, Options options) {
-        Processor[] stages = new Processor[4];
+        Processor[] stages = new Processor[5];
         int count = 0;
         if (options.vinylEq) {
             stages[count] = new VinylFrequencyResponse(format, options.vinylLowHz, options.vinylHighHz);
@@ -289,6 +307,11 @@ public final class ListenDemo {
                     + ", crackle " + options.vinylCrackle + " at " + options.vinylCrackleRate + " Hz"
                     + scratchNote);
         }
+        if (options.vinylWow) {
+            stages[count] = new VinylWowFlutter(format, options.vinylWowDepth, options.vinylFlutterDepth);
+            count++;
+            System.out.println("Vinyl wow " + options.vinylWowDepth + "% and flutter " + options.vinylFlutterDepth + "%");
+        }
         if (count == 0) {
             return new ProcessorChain();
         }
@@ -301,7 +324,10 @@ public final class ListenDemo {
         if (count == 3) {
             return new ProcessorChain(stages[0], stages[1], stages[2]);
         }
-        return new ProcessorChain(stages[0], stages[1], stages[2], stages[3]);
+        if (count == 4) {
+            return new ProcessorChain(stages[0], stages[1], stages[2], stages[3]);
+        }
+        return new ProcessorChain(stages[0], stages[1], stages[2], stages[3], stages[4]);
     }
 
     private static void listMixers() {
@@ -438,7 +464,8 @@ public final class ListenDemo {
                 + " [--vinyl-bass] [--vinyl-crossover HZ] [--vinyl-crosstalk DB]"
                 + " [--vinyl-sat] [--vinyl-drive D] [--vinyl-mix M] [--vinyl-side S]"
                 + " [--vinyl-noise] [--vinyl-hiss L] [--vinyl-crackle L] [--vinyl-crackle-rate HZ]"
-                + " [--vinyl-scratch] [--vinyl-seed N]";
+                + " [--vinyl-scratch] [--vinyl-seed N]"
+                + " [--vinyl-wow] [--vinyl-wow-depth P] [--vinyl-flutter-depth P]";
     }
 
     static final class Options {
@@ -469,6 +496,9 @@ public final class ListenDemo {
         final double vinylCrackleRate;
         final boolean vinylScratch;
         final long vinylSeed;
+        final boolean vinylWow;
+        final double vinylWowDepth;
+        final double vinylFlutterDepth;
 
         Options(
                 boolean list,
@@ -497,7 +527,10 @@ public final class ListenDemo {
                 double vinylCrackle,
                 double vinylCrackleRate,
                 boolean vinylScratch,
-                long vinylSeed) {
+                long vinylSeed,
+                boolean vinylWow,
+                double vinylWowDepth,
+                double vinylFlutterDepth) {
             this.list = list;
             this.input = input;
             this.seconds = seconds;
@@ -525,6 +558,9 @@ public final class ListenDemo {
             this.vinylCrackleRate = vinylCrackleRate;
             this.vinylScratch = vinylScratch;
             this.vinylSeed = vinylSeed;
+            this.vinylWow = vinylWow;
+            this.vinylWowDepth = vinylWowDepth;
+            this.vinylFlutterDepth = vinylFlutterDepth;
         }
     }
 

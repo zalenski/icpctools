@@ -65,7 +65,7 @@ new AudioRunner(airplay.source(), new ProcessorChain(), speakers.sink()).run(blo
 
 s16le is the default. macOS Java Sound accepts signed 16-bit little-endian more reliably than `PCM_FLOAT`.
 
-`ListenDemo` plays a tone through the chain to the output, or, with `--input`, copies a capture line to the output. The processing block is at most 256 frames; the line buffer stays at `--buffer-frames` (default 1024). `--vinyl-eq`, `--vinyl-bass`, `--vinyl-sat`, and `--vinyl-noise` insert those effects in that order.
+`ListenDemo` plays a tone through the chain to the output, or, with `--input`, copies a capture line to the output. The processing block is at most 256 frames; the line buffer stays at `--buffer-frames` (default 1024). `--vinyl-eq`, `--vinyl-bass`, `--vinyl-sat`, `--vinyl-noise`, and `--vinyl-wow` insert those effects in that order.
 
 ### Run on a Mac
 
@@ -80,6 +80,8 @@ JDK 17 or newer. From `audio-lab`:
 ./gradlew run --args="--vinyl-sat --seconds 5 --hz 440"
 ./gradlew run --args="--vinyl-noise --seconds 8"
 ./gradlew run --args="--vinyl-noise --vinyl-scratch --vinyl-crackle-rate 20"
+./gradlew run --args="--vinyl-wow --seconds 8 --hz 440"
+./gradlew run --args="--vinyl-wow --vinyl-wow-depth 0.4 --vinyl-flutter-depth 0.1"
 ./gradlew run --args="--vinyl-eq --vinyl-bass --vinyl-crossover 120 --vinyl-crosstalk=-20"
 ./gradlew run --args="--vinyl-eq --vinyl-low 40 --vinyl-high 8000 --input --seconds 10 --input-name Mic"
 ```
@@ -118,7 +120,15 @@ There is no oversampling. The curve is smooth and the default drive is modest (0
 
 `VinylSurfaceNoise` adds filtered hiss and dust crackle on top of the signal. The hiss is white noise through a 2.5 kHz high-pass, scaled so its RMS matches the hiss level. Clicks are short decays. About one in fifteen is five times louder. Most of the energy is the same in both channels, with a smaller independent part, so a dust speck is heard in both walls of the groove. The generator is the seeded LCG from `NoiseSource`: the same seed repeats exactly, including across block sizes.
 
-`--vinyl-noise` inserts the effect at the end of the chain. `--vinyl-hiss` and `--vinyl-crackle` are levels from 0 to 1. `--vinyl-crackle-rate` is clicks per second. `--vinyl-scratch` adds a tick every 1.8 s, which is one turn at 33 1/3 rpm, and it is off unless you pass the flag. `--vinyl-seed` sets the generator. Levels and rate slew. Bypass is bit-exact and does not advance the generator.
+`--vinyl-noise` inserts the effect after saturation. `--vinyl-hiss` and `--vinyl-crackle` are levels from 0 to 1. `--vinyl-crackle-rate` is clicks per second. `--vinyl-scratch` adds a tick every 1.8 s, which is one turn at 33 1/3 rpm, and it is off unless you pass the flag. `--vinyl-seed` sets the generator. Levels and rate slew. Bypass is bit-exact and does not advance the generator.
+
+## Wow and flutter
+
+`VinylWowFlutter` is a fractional delay. Wow is one sine at 33 1/3 rpm (5/9 Hz, about 0.55 Hz), the once-around speed error of an eccentric record. Flutter is centered at 6.5 Hz and wanders between about 4.5 Hz and 8.5 Hz, inside the 4–10 Hz band, so it is not a single tone. Both channels use that same delay. The read is a 4-point Hermite (Catmull-Rom) interpolator.
+
+Depth is the peak pitch deviation in percent. Defaults are 0.08% wow and 0.05% flutter. The delay line is allocated in the constructor for 2% on both, which is the maximum, so a block never allocates and raising the depth does not resize the line. At zero depth the read position is an integer (`baseDelayFrames()`), and the output is the input delayed by that many frames exactly. Depth slews over about 20 ms, including down to zero, so enabling, disabling, or changing it does not click. Bypass copies the next block through unchanged and does not touch the delay line.
+
+`--vinyl-wow` inserts the effect at the end of the chain, after surface noise, so the whole signal is time-warped. `--vinyl-wow-depth` and `--vinyl-flutter-depth` are percents from 0 to 2.
 
 ## Build
 
@@ -141,4 +151,5 @@ The wrapper downloads Gradle 8.12.1 on first use. A JDK that already has Gradle 
    - **Mono bass** (done): `VinylMonoBass`. Lows sum to mono around a 150 Hz crossover; highs keep about -25 dB of crosstalk. `--vinyl-bass` in `ListenDemo`.
    - **Saturation** (done): `VinylSaturation`. Asymmetric soft clip, drive, mix, and an inner-groove side position. `--vinyl-sat` in `ListenDemo`.
    - **Surface noise** (done): `VinylSurfaceNoise`. Filtered hiss, correlated crackle, occasional pops, and an optional 33 1/3 rpm scratch. `--vinyl-noise` in `ListenDemo`.
-   - Still to come: wow and flutter, and a chain bypass for A/B listening.
+   - **Wow and flutter** (done): `VinylWowFlutter`. Modulated Hermite delay, wow at 33 1/3 rpm and flutter around 4–10 Hz. `--vinyl-wow` in `ListenDemo`.
+   - Still to come: a chain bypass for A/B listening.

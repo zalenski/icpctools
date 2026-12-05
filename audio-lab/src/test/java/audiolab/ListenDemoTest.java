@@ -41,6 +41,9 @@ public class ListenDemoTest {
         assertEquals(VinylSurfaceNoise.DEFAULT_CRACKLE, options.vinylCrackle, 0.0);
         assertEquals(VinylSurfaceNoise.DEFAULT_CRACKLE_RATE, options.vinylCrackleRate, 0.0);
         assertEquals(VinylSurfaceNoise.DEFAULT_SEED, options.vinylSeed);
+        assertFalse(options.vinylWow);
+        assertEquals(VinylWowFlutter.DEFAULT_WOW_PERCENT, options.vinylWowDepth, 0.0);
+        assertEquals(VinylWowFlutter.DEFAULT_FLUTTER_PERCENT, options.vinylFlutterDepth, 0.0);
     }
 
     @Test
@@ -71,7 +74,10 @@ public class ListenDemoTest {
                 "--vinyl-crackle=0.2",
                 "--vinyl-crackle-rate", "18",
                 "--vinyl-scratch",
-                "--vinyl-seed", "-5"
+                "--vinyl-seed", "-5",
+                "--vinyl-wow",
+                "--vinyl-wow-depth", "0.3",
+                "--vinyl-flutter-depth=0.12"
         });
         assertTrue(options.input);
         assertEquals(5.0, options.seconds, 0.0);
@@ -99,6 +105,9 @@ public class ListenDemoTest {
         assertEquals(0.2, options.vinylCrackle, 0.0);
         assertEquals(18.0, options.vinylCrackleRate, 0.0);
         assertEquals(-5L, options.vinylSeed);
+        assertTrue(options.vinylWow);
+        assertEquals(0.3, options.vinylWowDepth, 0.0);
+        assertEquals(0.12, options.vinylFlutterDepth, 0.0);
     }
 
     @Test
@@ -147,6 +156,12 @@ public class ListenDemoTest {
         });
         assertThrows(IllegalArgumentException.class, () -> {
             ListenDemo.parse(new String[] {"--vinyl-seed", "nope"});
+        });
+        assertThrows(IllegalArgumentException.class, () -> {
+            ListenDemo.parse(new String[] {"--vinyl-wow-depth", "3"});
+        });
+        assertThrows(IllegalArgumentException.class, () -> {
+            ListenDemo.parse(new String[] {"--vinyl-flutter-depth", "nope"});
         });
     }
 }
