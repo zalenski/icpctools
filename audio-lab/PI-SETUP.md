@@ -1,10 +1,10 @@
 # Raspberry Pi setup
 
-Raspberry Pi 5, Raspberry Pi OS 64-bit (Bookworm), administered over SSH. Four stages: Bluetooth speakers, AirPlay into PipeWire with no Java, stop that service, then Java. Build Shairport Sync and NQPTP from source only when you want AirPlay 2; that is the addendum.
+Raspberry Pi 5, Raspberry Pi OS 64-bit (Bookworm), administered over SSH. Four stages: Bluetooth speakers, AirPlay into PipeWire with no Java, stop that service, then Java. A later section pairs a second speaker and splits the stereo block across the two. Build Shairport Sync and NQPTP from source only when you want AirPlay 2; that is the addendum.
 
 Commands assume the SSH user is the one that owns the PipeWire session. A `#` prompt means root (`sudo`).
 
-Checked against Shairport Sync `master` at `7ce90d89` (5.6.3) and NQPTP `main` at `ab8fb674` (1.2.9). Re-read those files if upstream has moved.
+Checked against Shairport Sync `master` at `7ce90d89` (5.6.3) and NQPTP `main` at `ab8fb674` (1.2.9). The multiple-speaker commands were checked against BlueZ `doc/bluetoothctl.rst`, PipeWire's `pw-cat`, `pw-cli`, `pw-dump`, and combine-stream manuals, and the Raspberry Pi 5 announcement. Re-read those files if upstream has moved.
 
 ## 1. Bluetooth speaker
 
@@ -219,6 +219,71 @@ systemctl --user enable --now audio-lab.service
 systemctl --user status audio-lab.service
 ```
 
+## Multiple speakers
+
+Pair the second speaker the same way as stage 1: `power on`, `agent on`, `default-agent`, `scan on`, then `pair`, `trust`, and `connect`. Do one speaker at a time. Two speakers of the same model share a product name. The MAC is what tells them apart. `devices` lists every address, and `info` prints one device:
+
+```text
+devices
+info AA:BB:CC:DD:EE:01
+```
+
+`set-alias` writes the BlueZ device `Alias`. It applies to the current device, which `connect` sets, and only inside that same `bluetoothctl` session. A later process that only runs `set-alias` has no current device. `system-alias` names the controller.
+
+```text
+connect AA:BB:CC:DD:EE:01
+set-alias Left-Speaker
+connect AA:BB:CC:DD:EE:02
+set-alias Right-Speaker
+quit
+```
+
+That sequence is what current BlueZ `client/main.c` does: a successful `connect` becomes the default device, and `set-alias` fails with "No device connected" when there is none. The command names are in `doc/bluetoothctl.rst`.
+
+PipeWire's node name is the string `pw-play --target` accepts, along with the object serial. The `pw-cat` manual says `--target` is `auto`, `0`, or a node name or object serial. `wpctl status` shows descriptions. `-n` shows names. `inspect` prints `node.name` and `object.serial` for one id.
+
+```bash
+wpctl status -n
+wpctl inspect <id>
+```
+
+`pw-cli` and `pw-dump` see the same graph. `list-objects` and `info` are the documented `pw-cli` commands. `pw-dump` prints JSON.
+
+```bash
+pw-cli list-objects Node
+pw-cli info <id>
+pw-dump
+```
+
+WirePlumber's Bluetooth sinks are commonly named `bluez_output.AA_BB_CC_DD_EE_01.1`, with the MAC in the name and the alias in the description. Read the name from `wpctl status -n` on the machine. The suffix above is the usual pattern, and it was not observed on a Pi for this page.
+
+`SplitSpeakerSink` takes the stereo block, writes the left channel to one sink, and writes the right channel to another. Each output is mono, or a stereo duplicate of that channel. Each side has a delay on a buffer allocated up front, in samples or milliseconds, and the delay can move while audio is running. `ListenDemo` starts the two players:
+
+```bash
+./gradlew run --args="--encoding s32le --left-target bluez_output.AA_BB_CC_DD_EE_01.1 --right-target bluez_output.AA_BB_CC_DD_EE_02.1 --left-delay-ms 0 --right-delay-ms 20"
+```
+
+`--split-mono` sends one channel to each `pw-play`. The default duplicates the channel into a stereo stream. `--left-delay-ms` and `--right-delay-ms` are the starting delays, up to two seconds.
+
+A fixed delay removes a fixed offset between the speakers. The two Bluetooth links still have their own clocks, so the offset can walk. PipeWire's alternative is one sink that fans out to both devices: `libpipewire-module-combine-stream` with `combine.mode = sink`. `combine.latency-compensate` inserts delay buffers so the streams match the latency PipeWire reports. That is the upstream description of the option. This page did not measure whether those buffers hold Bluetooth clocks together over a long track. The PulseAudio name for this idea is combine-sink. On PipeWire the module above is the one the manual describes. `pipewire-pulse` may still accept the old module name; that was not tried here.
+
+Two A2DP streams are two continuous transfers on 2.4 GHz. The Raspberry Pi 5 announcement says the board keeps the Pi 4's Infineon CYW43455, which provides dual-band 802.11ac Wi-Fi and Bluetooth 5.0. The CYW43455 datasheet describes a single antenna shared by Bluetooth and WLAN, and coexistence hardware so the two can run together. The Pi 5 product brief lists the same Wi-Fi and Bluetooth versions and does not repeat the chip name.
+
+A USB Bluetooth dongle is a second controller, so the second stream can leave the onboard radio. `list` shows the controllers. `select` makes one of them the default. Pair the second speaker only after that `select`, with the same scan, pair, trust, and connect steps.
+
+```bash
+bluetoothctl list
+```
+
+```text
+select AA:BB:CC:DD:EE:D0
+show
+```
+
+`show` with no address prints the controller you selected.
+
+This page did not measure how many A2DP streams the onboard controller can carry, what bitrate those streams use, or which dongle chipsets work. Community notes often put one stream on each controller. That is a report, and it is not a Raspberry Pi specification. The onboard radio still shares its antenna with Wi-Fi. A Pi joined to a 2.4 GHz network is the coexistence case the CYW43455 is built for. 5 GHz Wi-Fi, or Ethernet, leaves 2.4 GHz to Bluetooth. That arrangement was not measured here either.
+
 ## Addendum: AirPlay 2 from source
 
 Follow upstream rather than this page if they disagree. The pages are [BUILD.md](https://github.com/mikebrady/shairport-sync/blob/master/BUILD.md) and the [NQPTP README](https://github.com/mikebrady/nqptp/blob/main/README.md). Flags below are from [CONFIGURATION FLAGS.md](https://github.com/mikebrady/shairport-sync/blob/master/CONFIGURATION%20FLAGS.md) at the same Shairport commit. `--with-systemd` in older notes is now `--with-systemd-startup`.
@@ -331,8 +396,17 @@ sudo iw dev wlan0 set power_save off
 - [CONFIGURATION FLAGS.md](https://github.com/mikebrady/shairport-sync/blob/master/CONFIGURATION%20FLAGS.md)
 - [NQPTP](https://github.com/mikebrady/nqptp)
 - [PipeWire](https://pipewire.org/)
+- [pw-cat](https://docs.pipewire.org/page_man_pw-cat_1.html) (`pw-play --target`)
+- [pw-cli](https://docs.pipewire.org/page_man_pw-cli_1.html)
+- [pw-dump](https://docs.pipewire.org/page_man_pw-dump_1.html)
+- [combine-stream](https://docs.pipewire.org/page_module_combine_stream.html)
+- [wpctl](https://pipewire.pages.freedesktop.org/wireplumber/man/wpctl.html)
 - [WirePlumber](https://pipewire.pages.freedesktop.org/wireplumber/)
 - [BlueZ](https://github.com/bluez/bluez)
+- [bluetoothctl](https://github.com/bluez/bluez/blob/master/doc/bluetoothctl.rst)
+- [Raspberry Pi 5 announcement](https://www.raspberrypi.com/news/introducing-raspberry-pi-5/)
+- [Raspberry Pi 5 product brief](https://pip.raspberrypi.com/categories/892-raspberry-pi-5)
+- [CYW43455 datasheet](https://www.infineon.com/assets/row/public/documents/30/49/infineon-cyw43455-datasheet-en.pdf)
 - [Raspberry Pi OS](https://www.raspberrypi.com/documentation/computers/os.html)
 
 `https://www.bluez.org/` returned HTTP 500 from the network this was checked on, so the BlueZ link is the project repository.
