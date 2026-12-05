@@ -1,0 +1,57 @@
+<project name="audio-lab" default="build" basedir=".">
+    <property name="build.dir" location="build/ant"/>
+    <property name="classes" location="${build.dir}/classes"/>
+    <property name="test.classes" location="${build.dir}/test-classes"/>
+    <property name="junit.version" value="1.11.4"/>
+    <property name="junit.name" value="junit-platform-console-standalone"/>
+    <property name="junit.jar" location="${build.dir}/lib/${junit.name}-${junit.version}.jar"/>
+    <property name="main.class" value="audiolab.ListenDemo"/>
+    <property name="args" value=""/>
+
+    <target name="compile" description="Compile the Java 17 sources">
+        <mkdir dir="${classes}"/>
+        <javac srcdir="src/main/java" destdir="${classes}" release="17"
+               encoding="UTF-8" includeantruntime="false"/>
+    </target>
+
+    <target name="test" depends="compile" description="Run the JUnit tests">
+        <mkdir dir="${build.dir}/lib"/>
+        <get src="https://repo.maven.apache.org/maven2/org/junit/platform/${junit.name}/${junit.version}/${junit.name}-${junit.version}.jar"
+             dest="${junit.jar}" skipexisting="true"/>
+        <mkdir dir="${test.classes}"/>
+        <javac srcdir="src/test/java" destdir="${test.classes}" release="17"
+               encoding="UTF-8" includeantruntime="false">
+            <classpath>
+                <pathelement location="${classes}"/>
+                <pathelement location="${junit.jar}"/>
+            </classpath>
+        </javac>
+        <java jar="${junit.jar}" fork="true" failonerror="true">
+            <arg value="execute"/>
+            <arg value="--class-path"/>
+            <arg path="${classes}:${test.classes}"/>
+            <arg value="--scan-class-path"/>
+            <arg value="--fail-if-no-tests"/>
+        </java>
+    </target>
+
+    <target name="jar" depends="compile" description="Package the executable JAR">
+        <jar destfile="${build.dir}/audio-lab.jar" basedir="${classes}">
+            <manifest>
+                <attribute name="Main-Class" value="${main.class}"/>
+            </manifest>
+        </jar>
+    </target>
+
+    <target name="build" depends="test,jar" description="Test and package audio-lab"/>
+
+    <target name="run" depends="compile" description="Run ListenDemo with optional -Dargs">
+        <java classname="${main.class}" classpath="${classes}" fork="true" failonerror="true">
+            <arg line="${args}"/>
+        </java>
+    </target>
+
+    <target name="clean" description="Remove Ant build output">
+        <delete dir="${build.dir}"/>
+    </target>
+</project>

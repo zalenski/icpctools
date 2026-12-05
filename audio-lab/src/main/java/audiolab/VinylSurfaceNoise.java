@@ -1,0 +1,271 @@
+package audiolab;
+
+/**
+ * Vinyl surface noise: filtered hiss, random crackle, and an optional once-per-revolution scratch.
+ * Most of the hiss and every dust click is shared by the channels, with a smaller independent part,
+ * the way one dust particle is heard in both groove walls. About one click in fifteen is several times
+ * louder. The scratch is a tick every {@code 1.8} s (33 1/3 rpm) and is off unless turned on.
+ * The generator is the same 48-bit LCG as {@link NoiseSource}, so a seed repeats exactly.
+ * {@link #setHissLevel(double)}, {@link #setCrackleLevel(double)}, {@link #setCrackleRate(double)},
+ * and {@link #setScratch(boolean)} are safe to call while {@link #process(float[], int)} runs.
+ * Bypass copies the next block through unchanged and does not advance the generator.
+ * {@code process} does not allocate.
+ */
+public final class VinylSurfaceNoise implements Processor {
+    public static final double DEFAULT_HISS = 0.008;
+    public static final double DEFAULT_CRACKLE = 0.1;
+    public static final double DEFAULT_CRACKLE_RATE = 12.0;
+    public static final double SCRATCH_PERIOD_SECONDS = 1.8;
+    public static final long DEFAULT_SEED = 1L;
+    public static final double MAX_LEVEL = 1.0;
+    public static final double MAX_CRACKLE_RATE = 200.0;
+
+    private static final long LCG_MULTIPLIER = 0x5DEECE66DL;
+    private static final long LCG_ADDEND = 0xBL;
+    private static final long LCG_MASK = (1L << 48) - 1L;
+    private static final double HISS_SHARED = Math.sqrt(0.9);
+    private static final double HISS_DECOR = Math.sqrt(0.1);
+    private static final double CRACKLE_DECOR = 0.35;
+    private static final double POP_CHANCE = 1.0 / 15.0;
+    private static final double POP_GAIN = 5.0;
+    private static final double SCRATCH_LEVEL = 0.45;
+    private static final double DECAY_SECONDS = 0.0015;
+    private static final double HISS_HZ = 2_500.0;
+    private static final double FLUSH = 1.0e-8;
+
+    private final AudioFormat format;
+    private final SmoothedParameter hissLevel;
+    private final SmoothedParameter crackleLevel;
+    private final SmoothedParameter crackleRate;
+    private final Biquad sharedHiss;
+    private final Biquad[] channelHiss;
+    private final double[] channelEnv;
+    private final float hissScale;
+    private final double decay;
+    private final long scratchPeriod;
+    private long state;
+    private double sharedEnv;
+    private double scratchEnv;
+    private long scratchCountdown;
+    private volatile boolean scratch;
+    private volatile boolean bypassed;
+
+    public VinylSurfaceNoise(AudioFormat format) {
+        this(format, DEFAULT_SEED);
+    }
+
+    public VinylSurfaceNoise(AudioFormat format, long seed) {
+        this(format, seed, DEFAULT_HISS, DEFAULT_CRACKLE, DEFAULT_CRACKLE_RATE, false, VinylFrequencyResponse.DEFAULT_SMOOTHING_SECONDS);
+    }
+
+    public VinylSurfaceNoise(
+            AudioFormat format,
+            long seed,
+            double hiss,
+            double crackle,
+            double cracklePerSecond,
+            boolean scratch,
+            double smoothingSeconds) {
+        if (format == null) {
+            throw new IllegalArgumentException("format");
+        }
+        checkLevel(hiss, "hiss");
+        checkLevel(crackle, "crackle");
+        checkRate(cracklePerSecond);
+        this.format = format;
+        double sampleRate = format.sampleRate();
+        this.hissLevel = new SmoothedParameter(hiss, sampleRate, smoothingSeconds);
+        this.crackleLevel = new SmoothedParameter(crackle, sampleRate, smoothingSeconds);
+        this.crackleRate = new SmoothedParameter(cracklePerSecond, sampleRate, smoothingSeconds);
+        this.state = (seed ^ LCG_MULTIPLIER) & LCG_MASK;
+        this.sharedHiss = new Biquad();
+        this.channelHiss = new Biquad[format.channels()];
+        this.channelEnv = new double[format.channels()];
+        double cutoff = HISS_HZ;
+        if (cutoff >= sampleRate * 0.45) {
+            cutoff = sampleRate * 0.2;
+        }
+        double q = VinylFrequencyResponse.BUTTERWORTH_Q;
+        sharedHiss.setHighPass(sampleRate, cutoff, q);
+        for (int channel = 0; channel < format.channels(); channel++) {
+            channelHiss[channel] = new Biquad();
+            channelHiss[channel].setHighPass(sampleRate, cutoff, q);
+        }
+        this.hissScale = hissScale(sampleRate, cutoff, q);
+        this.decay = Math.exp(-1.0 / (sampleRate * DECAY_SECONDS));
+        long period = Math.round(sampleRate * SCRATCH_PERIOD_SECONDS);
+        if (period < 1L) {
+            period = 1L;
+        }
+        this.scratchPeriod = period;
+        this.scratchCountdown = period;
+        this.scratch = scratch;
+    }
+
+    public void setHissLevel(double hiss) {
+        checkLevel(hiss, "hiss");
+        hissLevel.setTarget(hiss);
+    }
+
+    public void setCrackleLevel(double crackle) {
+        checkLevel(crackle, "crackle");
+        crackleLevel.setTarget(crackle);
+    }
+
+    public void setCrackleRate(double cracklePerSecond) {
+        checkRate(cracklePerSecond);
+        crackleRate.setTarget(cracklePerSecond);
+    }
+
+    public void setScratch(boolean scratch) {
+        this.scratch = scratch;
+    }
+
+    public void setBypassed(boolean bypassed) {
+        this.bypassed = bypassed;
+    }
+
+    public double hissLevel() {
+        return hissLevel.target();
+    }
+
+    public double crackleLevel() {
+        return crackleLevel.target();
+    }
+
+    public double crackleRate() {
+        return crackleRate.target();
+    }
+
+    public boolean scratch() {
+        return scratch;
+    }
+
+    public boolean bypassed() {
+        return bypassed;
+    }
+
+    @Override
+    public void process(float[] buffer, int frames) {
+        if (buffer == null) {
+            throw new IllegalArgumentException("buffer");
+        }
+        if (frames < 0) {
+            throw new IllegalArgumentException("frames");
+        }
+        int channels = format.channels();
+        long samples = (long) frames * (long) channels;
+        if (samples > buffer.length) {
+            throw new IllegalArgumentException("frames do not fit in the buffer");
+        }
+        if (frames == 0 || bypassed) {
+            return;
+        }
+        double hissNow = hissLevel.skip(frames);
+        double crackleNow = crackleLevel.skip(frames);
+        double rateNow = crackleRate.skip(frames);
+        double probability = rateNow / format.sampleRate();
+        if (probability > 1.0) {
+            probability = 1.0;
+        }
+        boolean scratchNow = scratch;
+        int index = 0;
+        for (int frame = 0; frame < frames; frame++) {
+            float shared = hissScale * sharedHiss.process(nextSigned());
+            boolean click = nextUnit() < probability;
+            double clickAmp = 0.0;
+            if (click) {
+                clickAmp = crackleNow;
+                if (nextUnit() < POP_CHANCE) {
+                    clickAmp *= POP_GAIN;
+                }
+                if (nextUnit() < 0.5f) {
+                    clickAmp = -clickAmp;
+                }
+                sharedEnv += clickAmp;
+            }
+            if (scratchNow) {
+                scratchCountdown--;
+                if (scratchCountdown <= 0L) {
+                    double tick = SCRATCH_LEVEL;
+                    if (nextUnit() < 0.5f) {
+                        tick = -tick;
+                    }
+                    scratchEnv += tick;
+                    scratchCountdown = scratchPeriod;
+                }
+            }
+            sharedEnv *= decay;
+            if (sharedEnv > -FLUSH && sharedEnv < FLUSH) {
+                sharedEnv = 0.0;
+            }
+            scratchEnv *= decay;
+            if (scratchEnv > -FLUSH && scratchEnv < FLUSH) {
+                scratchEnv = 0.0;
+            }
+            for (int channel = 0; channel < channels; channel++) {
+                if (click) {
+                    channelEnv[channel] += clickAmp * CRACKLE_DECOR * nextSigned();
+                }
+                float indep = hissScale * channelHiss[channel].process(nextSigned());
+                channelEnv[channel] *= decay;
+                if (channelEnv[channel] > -FLUSH && channelEnv[channel] < FLUSH) {
+                    channelEnv[channel] = 0.0;
+                }
+                double hiss = hissNow * ((HISS_SHARED * shared) + (HISS_DECOR * indep));
+                buffer[index] = (float) (buffer[index] + hiss + sharedEnv + channelEnv[channel] + scratchEnv);
+                index++;
+            }
+        }
+    }
+
+    /**
+     * Scale that brings the high-passed noise back to RMS 1, measured once and then discarded.
+     * The generator state is restored so playback still starts at the seed.
+     */
+    private float hissScale(double sampleRate, double cutoff, double q) {
+        Biquad probe = new Biquad();
+        probe.setHighPass(sampleRate, cutoff, q);
+        long saved = state;
+        int warmup = 4_000;
+        int measured = 20_000;
+        for (int i = 0; i < warmup; i++) {
+            probe.process(nextSigned());
+        }
+        double sum = 0.0;
+        for (int i = 0; i < measured; i++) {
+            float sample = probe.process(nextSigned());
+            sum += (double) sample * (double) sample;
+        }
+        state = saved;
+        double rms = Math.sqrt(sum / measured);
+        if (rms < 1.0e-8) {
+            return 1.0f;
+        }
+        return (float) (1.0 / rms);
+    }
+
+    private float nextSigned() {
+        state = (state * LCG_MULTIPLIER + LCG_ADDEND) & LCG_MASK;
+        int bits = (int) (state >>> 24);
+        return (bits * (1.0f / 8_388_608.0f)) - 1.0f;
+    }
+
+    private float nextUnit() {
+        state = (state * LCG_MULTIPLIER + LCG_ADDEND) & LCG_MASK;
+        int bits = (int) (state >>> 24);
+        return bits * (1.0f / 16_777_216.0f);
+    }
+
+    private static void checkLevel(double level, String name) {
+        if (!Double.isFinite(level) || level < 0.0 || level > MAX_LEVEL) {
+            throw new IllegalArgumentException(name + " level must be in [0, " + MAX_LEVEL + "]");
+        }
+    }
+
+    private static void checkRate(double cracklePerSecond) {
+        if (!Double.isFinite(cracklePerSecond) || cracklePerSecond < 0.0 || cracklePerSecond > MAX_CRACKLE_RATE) {
+            throw new IllegalArgumentException("crackle rate must be in [0, " + MAX_CRACKLE_RATE + "]");
+        }
+    }
+}
