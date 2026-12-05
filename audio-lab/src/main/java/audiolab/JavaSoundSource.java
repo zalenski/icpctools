@@ -1,0 +1,93 @@
+package audiolab;
+
+import javax.sound.sampled.LineUnavailableException;
+import javax.sound.sampled.TargetDataLine;
+
+/**
+ * Captures a {@link TargetDataLine} into caller-owned float blocks.
+ * Partial line reads are accumulated until a whole frame is available.
+ * The byte buffer is allocated once. A null mixer name selects the platform default input.
+ */
+public final class JavaSoundSource implements AudioSource, AutoCloseable {
+    private final AudioFormat format;
+    private final PcmEncoding encoding;
+    private final TargetDataLine line;
+    private final byte[] bytes;
+    private final int frameBytes;
+    private final int bufferFrames;
+    private int filled;
+    private boolean closed;
+
+    public JavaSoundSource(AudioFormat format, PcmEncoding encoding, int bufferFrames, String mixerName) {
+        if (format == null || encoding == null) {
+            throw new IllegalArgumentException("format and encoding are required");
+        }
+        this.format = format;
+        this.encoding = encoding;
+        this.bufferFrames = bufferFrames;
+        this.frameBytes = encoding.bytesPerFrame(format.channels());
+        this.bytes = new byte[JavaSoundFormats.bufferBytes(format, encoding, bufferFrames)];
+        try {
+            this.line = JavaSoundLines.openInput(format, encoding, bufferFrames, mixerName);
+        } catch (LineUnavailableException ex) {
+            throw new IllegalStateException("input line is not available", ex);
+        }
+    }
+
+    @Override
+    public AudioFormat format() {
+        return format;
+    }
+
+    public PcmEncoding encoding() {
+        return encoding;
+    }
+
+    public int bufferFrames() {
+        return bufferFrames;
+    }
+
+    @Override
+    public int read(float[] buffer) {
+        if (closed) {
+            throw new IllegalStateException("source is closed");
+        }
+        int capacity = format.framesIn(buffer);
+        if (capacity > bufferFrames) {
+            throw new IllegalArgumentException("buffer exceeds the line block size");
+        }
+        int want = capacity * frameBytes;
+        while (filled < want) {
+            int count = line.read(bytes, filled, want - filled);
+            if (count <= 0) {
+                break;
+            }
+            filled += count;
+        }
+        int frames = filled / frameBytes;
+        if (frames == 0) {
+            return -1;
+        }
+        Pcm.decode(encoding, bytes, frames * format.channels(), buffer);
+        int used = frames * frameBytes;
+        int leftover = filled - used;
+        if (leftover > 0) {
+            System.arraycopy(bytes, used, bytes, 0, leftover);
+        }
+        filled = leftover;
+        return frames;
+    }
+
+    @Override
+    public void close() {
+        if (closed) {
+            return;
+        }
+        closed = true;
+        if (line.isOpen()) {
+            line.stop();
+            line.flush();
+            line.close();
+        }
+    }
+}

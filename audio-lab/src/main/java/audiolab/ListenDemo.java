@@ -1,0 +1,330 @@
+package audiolab;
+
+import javax.sound.sampled.AudioSystem;
+import javax.sound.sampled.Mixer;
+
+/**
+ * Plays a tone on the default output, or copies an input line through to an output.
+ * Run from {@code audio-lab} with {@code ./gradlew run}. See the README for macOS.
+ */
+public final class ListenDemo {
+    private ListenDemo() {
+    }
+
+    public static void main(String[] args) {
+        Options options;
+        try {
+            options = parse(args);
+        } catch (IllegalArgumentException ex) {
+            System.err.println(ex.getMessage());
+            System.err.println(usage());
+            System.exit(1);
+            return;
+        }
+        if (options.list) {
+            listMixers();
+            return;
+        }
+        try {
+            run(options);
+        } catch (IllegalStateException | IllegalArgumentException ex) {
+            System.err.println(ex.getMessage());
+            if (options.input) {
+                System.err.println("On macOS, allow Microphone for the java process under System Settings > Privacy & Security > Microphone.");
+            }
+            System.exit(1);
+        }
+    }
+
+    static Options parse(String[] args) {
+        if (args == null) {
+            throw new IllegalArgumentException("args");
+        }
+        boolean list = false;
+        boolean input = false;
+        double seconds = 3.0;
+        double hz = 440.0;
+        float amplitude = 0.2f;
+        int sampleRate = AudioFormat.DEFAULT_SAMPLE_RATE;
+        int channels = AudioFormat.DEFAULT_CHANNELS;
+        int bufferFrames = 1024;
+        PcmEncoding encoding = PcmEncoding.S16LE;
+        String outputName = null;
+        String inputName = null;
+        for (int i = 0; i < args.length; i++) {
+            String arg = args[i];
+            if (arg.equals("--list")) {
+                list = true;
+            } else if (arg.equals("--input")) {
+                input = true;
+            } else if (arg.equals("--help")) {
+                throw new IllegalArgumentException("ListenDemo");
+            } else if (arg.equals("--seconds") || arg.startsWith("--seconds=")) {
+                seconds = positiveDouble(valueOf(args, i, "--seconds"), "--seconds");
+                if (!arg.startsWith("--seconds=")) {
+                    i++;
+                }
+            } else if (arg.equals("--hz") || arg.startsWith("--hz=")) {
+                hz = positiveDouble(valueOf(args, i, "--hz"), "--hz");
+                if (!arg.startsWith("--hz=")) {
+                    i++;
+                }
+            } else if (arg.equals("--amplitude") || arg.startsWith("--amplitude=")) {
+                amplitude = parseFloat(valueOf(args, i, "--amplitude"), "--amplitude");
+                if (amplitude < 0.0f) {
+                    throw new IllegalArgumentException("--amplitude must be >= 0");
+                }
+                if (!arg.startsWith("--amplitude=")) {
+                    i++;
+                }
+            } else if (arg.equals("--rate") || arg.startsWith("--rate=")) {
+                sampleRate = positiveInt(valueOf(args, i, "--rate"), "--rate");
+                if (!arg.startsWith("--rate=")) {
+                    i++;
+                }
+            } else if (arg.equals("--channels") || arg.startsWith("--channels=")) {
+                channels = positiveInt(valueOf(args, i, "--channels"), "--channels");
+                if (!arg.startsWith("--channels=")) {
+                    i++;
+                }
+            } else if (arg.equals("--buffer-frames") || arg.startsWith("--buffer-frames=")) {
+                bufferFrames = positiveInt(valueOf(args, i, "--buffer-frames"), "--buffer-frames");
+                if (!arg.startsWith("--buffer-frames=")) {
+                    i++;
+                }
+            } else if (arg.equals("--encoding") || arg.startsWith("--encoding=")) {
+                encoding = encoding(valueOf(args, i, "--encoding"));
+                if (!arg.startsWith("--encoding=")) {
+                    i++;
+                }
+            } else if (arg.equals("--output") || arg.startsWith("--output=")) {
+                outputName = valueOf(args, i, "--output");
+                if (!arg.startsWith("--output=")) {
+                    i++;
+                }
+            } else if (arg.equals("--input-name") || arg.startsWith("--input-name=")) {
+                inputName = valueOf(args, i, "--input-name");
+                if (!arg.startsWith("--input-name=")) {
+                    i++;
+                }
+            } else {
+                throw new IllegalArgumentException("unknown argument: " + arg);
+            }
+        }
+        return new Options(list, input, seconds, hz, amplitude, sampleRate, channels, bufferFrames, encoding, outputName, inputName);
+    }
+
+    private static void run(Options options) {
+        AudioFormat format = new AudioFormat(options.sampleRate, options.channels);
+        long totalFrames = frameCount(options.seconds, options.sampleRate);
+        int blockFrames = options.bufferFrames;
+        if (blockFrames > 256) {
+            blockFrames = 256;
+        }
+        float[] block = new float[format.sampleCount(blockFrames)];
+        JavaSoundSink sink = new JavaSoundSink(format, options.encoding, options.bufferFrames, options.outputName);
+        try {
+            AudioSource source;
+            if (options.input) {
+                JavaSoundSource microphone = new JavaSoundSource(format, options.encoding, options.bufferFrames, options.inputName);
+                source = new LimitedSource(microphone, totalFrames);
+                System.out.println("Copying input to output for " + options.seconds + " s");
+            } else {
+                source = new ToneSource(format, options.hz, options.amplitude, totalFrames);
+                System.out.println("Playing " + options.hz + " Hz for " + options.seconds + " s");
+            }
+            try {
+                new AudioRunner(source, new ProcessorChain(), sink).run(block);
+            } finally {
+                if (source instanceof LimitedSource) {
+                    ((LimitedSource) source).close();
+                }
+            }
+        } finally {
+            sink.close();
+        }
+    }
+
+    private static void listMixers() {
+        Mixer.Info[] infos = AudioSystem.getMixerInfo();
+        if (infos.length == 0) {
+            System.out.println("no mixers");
+            return;
+        }
+        for (int i = 0; i < infos.length; i++) {
+            Mixer.Info info = infos[i];
+            Mixer mixer = AudioSystem.getMixer(info);
+            int playback = mixer.getSourceLineInfo().length;
+            int capture = mixer.getTargetLineInfo().length;
+            System.out.println(info.getName() + "  playback=" + playback + "  capture=" + capture);
+        }
+    }
+
+    private static long frameCount(double seconds, int sampleRate) {
+        double frames = seconds * sampleRate;
+        if (frames > Long.MAX_VALUE) {
+            throw new IllegalArgumentException("duration is too long");
+        }
+        long total = (long) frames;
+        if (total <= 0L) {
+            throw new IllegalArgumentException("duration is too short");
+        }
+        return total;
+    }
+
+    private static String valueOf(String[] args, int index, String flag) {
+        String arg = args[index];
+        String prefix = flag + "=";
+        if (arg.startsWith(prefix)) {
+            String value = arg.substring(prefix.length());
+            if (value.isEmpty()) {
+                throw new IllegalArgumentException(flag + " needs a value");
+            }
+            return value;
+        }
+        if (index + 1 >= args.length) {
+            throw new IllegalArgumentException(flag + " needs a value");
+        }
+        return args[index + 1];
+    }
+
+    private static double positiveDouble(String text, String flag) {
+        double value;
+        try {
+            value = Double.parseDouble(text);
+        } catch (NumberFormatException ex) {
+            throw new IllegalArgumentException(flag + " must be a number");
+        }
+        if (!Double.isFinite(value) || value <= 0.0) {
+            throw new IllegalArgumentException(flag + " must be positive");
+        }
+        return value;
+    }
+
+    private static float parseFloat(String text, String flag) {
+        float value;
+        try {
+            value = Float.parseFloat(text);
+        } catch (NumberFormatException ex) {
+            throw new IllegalArgumentException(flag + " must be a number");
+        }
+        if (!Float.isFinite(value)) {
+            throw new IllegalArgumentException(flag + " must be finite");
+        }
+        return value;
+    }
+
+    private static int positiveInt(String text, String flag) {
+        int value;
+        try {
+            value = Integer.parseInt(text);
+        } catch (NumberFormatException ex) {
+            throw new IllegalArgumentException(flag + " must be an integer");
+        }
+        if (value <= 0) {
+            throw new IllegalArgumentException(flag + " must be positive");
+        }
+        return value;
+    }
+
+    private static PcmEncoding encoding(String text) {
+        if (text.equalsIgnoreCase("s16le")) {
+            return PcmEncoding.S16LE;
+        }
+        if (text.equalsIgnoreCase("f32le")) {
+            return PcmEncoding.F32LE;
+        }
+        throw new IllegalArgumentException("encoding must be s16le or f32le");
+    }
+
+    private static String usage() {
+        return "Usage: ListenDemo [--list] [--input] [--seconds N] [--hz F] [--amplitude A]"
+                + " [--rate R] [--channels C] [--buffer-frames N] [--encoding s16le|f32le]"
+                + " [--output NAME] [--input-name NAME]";
+    }
+
+    static final class Options {
+        final boolean list;
+        final boolean input;
+        final double seconds;
+        final double hz;
+        final float amplitude;
+        final int sampleRate;
+        final int channels;
+        final int bufferFrames;
+        final PcmEncoding encoding;
+        final String outputName;
+        final String inputName;
+
+        Options(
+                boolean list,
+                boolean input,
+                double seconds,
+                double hz,
+                float amplitude,
+                int sampleRate,
+                int channels,
+                int bufferFrames,
+                PcmEncoding encoding,
+                String outputName,
+                String inputName) {
+            this.list = list;
+            this.input = input;
+            this.seconds = seconds;
+            this.hz = hz;
+            this.amplitude = amplitude;
+            this.sampleRate = sampleRate;
+            this.channels = channels;
+            this.bufferFrames = bufferFrames;
+            this.encoding = encoding;
+            this.outputName = outputName;
+            this.inputName = inputName;
+        }
+    }
+
+    /**
+     * Stops a live source after a fixed number of frames. {@link #read} does not allocate.
+     */
+    private static final class LimitedSource implements AudioSource, AutoCloseable {
+        private final AudioSource source;
+        private long framesLeft;
+
+        private LimitedSource(AudioSource source, long frames) {
+            this.source = source;
+            this.framesLeft = frames;
+        }
+
+        @Override
+        public AudioFormat format() {
+            return source.format();
+        }
+
+        @Override
+        public int read(float[] buffer) {
+            if (framesLeft <= 0L) {
+                return -1;
+            }
+            int frames = source.read(buffer);
+            if (frames < 0) {
+                framesLeft = 0L;
+                return -1;
+            }
+            if ((long) frames > framesLeft) {
+                frames = (int) framesLeft;
+            }
+            framesLeft -= frames;
+            return frames;
+        }
+
+        @Override
+        public void close() {
+            if (source instanceof AutoCloseable) {
+                try {
+                    ((AutoCloseable) source).close();
+                } catch (Exception ex) {
+                    throw new IllegalStateException("could not close input", ex);
+                }
+            }
+        }
+    }
+}

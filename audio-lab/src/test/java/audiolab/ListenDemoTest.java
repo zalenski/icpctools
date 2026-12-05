@@ -1,0 +1,77 @@
+package audiolab;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+
+@Timeout(5)
+public class ListenDemoTest {
+    @Test
+    public void defaultsPlayAShortTone() {
+        ListenDemo.Options options = ListenDemo.parse(new String[0]);
+        assertFalse(options.list);
+        assertFalse(options.input);
+        assertEquals(3.0, options.seconds, 0.0);
+        assertEquals(440.0, options.hz, 0.0);
+        assertEquals(0.2f, options.amplitude, 0f);
+        assertEquals(48_000, options.sampleRate);
+        assertEquals(2, options.channels);
+        assertEquals(1024, options.bufferFrames);
+        assertEquals(PcmEncoding.S16LE, options.encoding);
+        assertNull(options.outputName);
+        assertNull(options.inputName);
+    }
+
+    @Test
+    public void flagsOverrideTheDefaults() {
+        ListenDemo.Options options = ListenDemo.parse(new String[] {
+                "--input",
+                "--seconds", "5",
+                "--hz=880",
+                "--amplitude", "0.1",
+                "--rate", "44100",
+                "--channels=1",
+                "--buffer-frames", "512",
+                "--encoding", "f32le",
+                "--output=MacBook Pro Speakers",
+                "--input-name", "Mic"
+        });
+        assertTrue(options.input);
+        assertEquals(5.0, options.seconds, 0.0);
+        assertEquals(880.0, options.hz, 0.0);
+        assertEquals(0.1f, options.amplitude, 0f);
+        assertEquals(44_100, options.sampleRate);
+        assertEquals(1, options.channels);
+        assertEquals(512, options.bufferFrames);
+        assertEquals(PcmEncoding.F32LE, options.encoding);
+        assertEquals("MacBook Pro Speakers", options.outputName);
+        assertEquals("Mic", options.inputName);
+    }
+
+    @Test
+    public void listDoesNotRequireADevice() {
+        ListenDemo.Options options = ListenDemo.parse(new String[] {"--list"});
+        assertTrue(options.list);
+    }
+
+    @Test
+    public void rejectsUnknownFlagsAndMissingValues() {
+        assertThrows(IllegalArgumentException.class, () -> {
+            ListenDemo.parse(new String[] {"--nope"});
+        });
+        assertThrows(IllegalArgumentException.class, () -> {
+            ListenDemo.parse(new String[] {"--seconds"});
+        });
+        assertThrows(IllegalArgumentException.class, () -> {
+            ListenDemo.parse(new String[] {"--encoding", "wav"});
+        });
+        assertThrows(IllegalArgumentException.class, () -> {
+            ListenDemo.parse(new String[] {"--buffer-frames", "0"});
+        });
+    }
+}

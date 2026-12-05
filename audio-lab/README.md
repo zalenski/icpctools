@@ -59,6 +59,33 @@ new AudioRunner(airplay.source(), new ProcessorChain(), speakers.sink()).run(blo
 
 `shairportStdout()` is `shairport-sync -o stdout`. `pwPlay` is `pw-play --raw --format s16|f32 --rate <rate> --channels <channels> -`. Closing the sink sends EOF to the child.
 
+## Java Sound
+
+`JavaSoundSource` reads a `TargetDataLine` and `JavaSoundSink` writes a `SourceDataLine`. Both convert to the float blocks with the same s16le and f32le rules as the byte streams. `bufferFrames` is the line buffer and the largest block `read` or `write` accepts. A null mixer name uses the platform default. A name match is case-insensitive: an exact name wins, otherwise one substring match. Several matches is an error.
+
+s16le is the default. macOS Java Sound accepts signed 16-bit little-endian more reliably than `PCM_FLOAT`.
+
+`ListenDemo` plays a tone through an empty chain to the output, or, with `--input`, copies a capture line to the output. The processing block is at most 256 frames; the line buffer stays at `--buffer-frames` (default 1024).
+
+### Run on a Mac
+
+JDK 17 or newer. From `audio-lab`:
+
+```bash
+./gradlew run --args="--list"
+./gradlew run
+./gradlew run --args="--seconds 5 --hz 440 --output Speakers"
+./gradlew run --args="--input --seconds 10 --input-name Mic"
+```
+
+`./gradlew run` plays 440 Hz at amplitude 0.2 for 3 seconds on the default output. `--list` prints mixer names with `playback` and `capture` counts; pass one of those names to `--output` or `--input-name`. Quote a name that contains spaces, and prefer the `=` form so the whole name stays one argument:
+
+```bash
+./gradlew run --args="--output=MacBook Pro Speakers"
+```
+
+Playback does not need a privacy prompt. The first `--input` run does: allow the `java` process under System Settings → Privacy & Security → Microphone. If capture fails, that permission is the usual reason.
+
 ## Build
 
 JDK 17 or newer.
@@ -74,5 +101,5 @@ The wrapper downloads Gradle 8.12.1 on first use. A JDK that already has Gradle 
 
 1. **Core** (done): format, source, sink, processor, chain, runner, tone, noise, and float-block tests.
 2. **Byte streams** (done): `StreamSource` / `StreamSink` for s16le and f32le, and `AudioProcess` for a subprocess such as `shairport-sync -o stdout` or `pw-play`.
-3. Java Sound source and sink (`TargetDataLine` / `SourceDataLine`) and a listen demo. Tests skip when no audio device is present.
+3. **Java Sound** (done): `JavaSoundSource` / `JavaSoundSink` and `ListenDemo`. Device tests skip when no mixer or line is available.
 4. LP emulator, one commit at a time: frequency response, mono bass with limited channel separation, saturation, noise and crackle (mostly correlated between the channels), wow and flutter, and a bypass for A/B listening.
