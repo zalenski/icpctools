@@ -35,6 +35,12 @@ public class ListenDemoTest {
         assertEquals(VinylSaturation.DEFAULT_DRIVE, options.vinylDrive, 0.0);
         assertEquals(VinylSaturation.DEFAULT_MIX, options.vinylMix, 0.0);
         assertEquals(VinylSaturation.DEFAULT_SIDE, options.vinylSide, 0.0);
+        assertFalse(options.vinylNoise);
+        assertFalse(options.vinylScratch);
+        assertEquals(VinylSurfaceNoise.DEFAULT_HISS, options.vinylHiss, 0.0);
+        assertEquals(VinylSurfaceNoise.DEFAULT_CRACKLE, options.vinylCrackle, 0.0);
+        assertEquals(VinylSurfaceNoise.DEFAULT_CRACKLE_RATE, options.vinylCrackleRate, 0.0);
+        assertEquals(VinylSurfaceNoise.DEFAULT_SEED, options.vinylSeed);
     }
 
     @Test
@@ -59,7 +65,13 @@ public class ListenDemoTest {
                 "--vinyl-sat",
                 "--vinyl-drive", "1.2",
                 "--vinyl-mix=0.5",
-                "--vinyl-side", "0.7"
+                "--vinyl-side", "0.7",
+                "--vinyl-noise",
+                "--vinyl-hiss", "0.02",
+                "--vinyl-crackle=0.2",
+                "--vinyl-crackle-rate", "18",
+                "--vinyl-scratch",
+                "--vinyl-seed", "-5"
         });
         assertTrue(options.input);
         assertEquals(5.0, options.seconds, 0.0);
@@ -81,6 +93,12 @@ public class ListenDemoTest {
         assertEquals(1.2, options.vinylDrive, 0.0);
         assertEquals(0.5, options.vinylMix, 0.0);
         assertEquals(0.7, options.vinylSide, 0.0);
+        assertTrue(options.vinylNoise);
+        assertTrue(options.vinylScratch);
+        assertEquals(0.02, options.vinylHiss, 0.0);
+        assertEquals(0.2, options.vinylCrackle, 0.0);
+        assertEquals(18.0, options.vinylCrackleRate, 0.0);
+        assertEquals(-5L, options.vinylSeed);
     }
 
     @Test
@@ -123,6 +141,12 @@ public class ListenDemoTest {
         });
         assertThrows(IllegalArgumentException.class, () -> {
             ListenDemo.parse(new String[] {"--vinyl-side"});
+        });
+        assertThrows(IllegalArgumentException.class, () -> {
+            ListenDemo.parse(new String[] {"--vinyl-hiss", "2"});
+        });
+        assertThrows(IllegalArgumentException.class, () -> {
+            ListenDemo.parse(new String[] {"--vinyl-seed", "nope"});
         });
     }
 }
