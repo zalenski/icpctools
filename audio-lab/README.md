@@ -1,6 +1,6 @@
 # audio-lab
 
-A separate experimental audio project that lives in this repository temporarily. It has its own Gradle build and is not part of the ICPC tools build. Do not wire it into the root `build.xml`.
+A separate experimental audio project that lives in this repository temporarily. It has standalone Ant and Gradle builds. Keep it separate from the root `build.xml`.
 
 The long-term target is a Raspberry Pi that receives AirPlay (Shairport Sync), runs Java DSP, and sends the stream to Bluetooth speakers, plus an LP/vinyl emulator. Audio is real-time. This project does not read or write WAV files.
 
@@ -133,6 +133,18 @@ Depth is the peak pitch deviation in percent. Defaults are 0.08% wow and 0.05% f
 ## Build
 
 JDK 17 or newer.
+
+Apache Ant:
+
+```bash
+ant                         # Run tests and create build/ant/audio-lab.jar
+ant run -Dargs="--list"     # List available audio devices
+ant run -Dargs='--seconds 5 --output "MacBook Pro Speakers"'
+```
+
+`ant test` downloads JUnit on first use. `ant jar` and `ant run` work offline with just the JDK and Ant. To launch the packaged demo, run `java -jar build/ant/audio-lab.jar`.
+
+Gradle:
 
 ```bash
 cd audio-lab
