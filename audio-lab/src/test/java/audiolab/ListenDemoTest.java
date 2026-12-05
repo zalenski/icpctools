@@ -25,6 +25,9 @@ public class ListenDemoTest {
         assertEquals(PcmEncoding.S16LE, options.encoding);
         assertNull(options.outputName);
         assertNull(options.inputName);
+        assertFalse(options.vinylEq);
+        assertEquals(VinylFrequencyResponse.DEFAULT_LOW_CUT_HZ, options.vinylLowHz, 0.0);
+        assertEquals(VinylFrequencyResponse.DEFAULT_HIGH_CUT_HZ, options.vinylHighHz, 0.0);
     }
 
     @Test
@@ -39,7 +42,10 @@ public class ListenDemoTest {
                 "--buffer-frames", "512",
                 "--encoding", "f32le",
                 "--output=MacBook Pro Speakers",
-                "--input-name", "Mic"
+                "--input-name", "Mic",
+                "--vinyl-eq",
+                "--vinyl-low", "40",
+                "--vinyl-high=9000"
         });
         assertTrue(options.input);
         assertEquals(5.0, options.seconds, 0.0);
@@ -51,6 +57,9 @@ public class ListenDemoTest {
         assertEquals(PcmEncoding.F32LE, options.encoding);
         assertEquals("MacBook Pro Speakers", options.outputName);
         assertEquals("Mic", options.inputName);
+        assertTrue(options.vinylEq);
+        assertEquals(40.0, options.vinylLowHz, 0.0);
+        assertEquals(9_000.0, options.vinylHighHz, 0.0);
     }
 
     @Test
@@ -72,6 +81,12 @@ public class ListenDemoTest {
         });
         assertThrows(IllegalArgumentException.class, () -> {
             ListenDemo.parse(new String[] {"--buffer-frames", "0"});
+        });
+        assertThrows(IllegalArgumentException.class, () -> {
+            ListenDemo.parse(new String[] {"--vinyl-low"});
+        });
+        assertThrows(IllegalArgumentException.class, () -> {
+            ListenDemo.parse(new String[] {"--vinyl-high=0"});
         });
     }
 }

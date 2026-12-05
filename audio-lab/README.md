@@ -65,7 +65,7 @@ new AudioRunner(airplay.source(), new ProcessorChain(), speakers.sink()).run(blo
 
 s16le is the default. macOS Java Sound accepts signed 16-bit little-endian more reliably than `PCM_FLOAT`.
 
-`ListenDemo` plays a tone through an empty chain to the output, or, with `--input`, copies a capture line to the output. The processing block is at most 256 frames; the line buffer stays at `--buffer-frames` (default 1024).
+`ListenDemo` plays a tone through the chain to the output, or, with `--input`, copies a capture line to the output. The processing block is at most 256 frames; the line buffer stays at `--buffer-frames` (default 1024). `--vinyl-eq` inserts the vinyl frequency response into that chain.
 
 ### Run on a Mac
 
@@ -75,7 +75,8 @@ JDK 17 or newer. From `audio-lab`:
 ./gradlew run --args="--list"
 ./gradlew run
 ./gradlew run --args="--seconds 5 --hz 440 --output Speakers"
-./gradlew run --args="--input --seconds 10 --input-name Mic"
+./gradlew run --args="--vinyl-eq --seconds 5 --hz 440"
+./gradlew run --args="--vinyl-eq --vinyl-low 40 --vinyl-high 8000 --input --seconds 10 --input-name Mic"
 ```
 
 `./gradlew run` plays 440 Hz at amplitude 0.2 for 3 seconds on the default output. `--list` prints mixer names with `playback` and `capture` counts; pass one of those names to `--output` or `--input-name`. Quote a name that contains spaces, and prefer the `=` form so the whole name stays one argument:
@@ -85,6 +86,14 @@ JDK 17 or newer. From `audio-lab`:
 ```
 
 Playback does not need a privacy prompt. The first `--input` run does: allow the `java` process under System Settings → Privacy & Security → Microphone. If capture fails, that permission is the usual reason.
+
+## Vinyl frequency response
+
+`VinylFrequencyResponse` is the first LP effect. It runs a second-order Butterworth high-pass (rumble / low cut) and a second-order Butterworth low-pass (high-frequency roll-off). The passband between the corners is flat. Defaults are 30 Hz and 12 kHz, which need a sample rate above 24 kHz; lower the high corner for a slower rate. There is no resampler.
+
+`Biquad` and `SmoothedParameter` are the shared pieces later effects can reuse. The biquad is one channel of transposed direct form II, with cookbook low-pass and high-pass. The smoothed parameter is a one-pole slew: `setTarget` is safe to call while audio runs, and the audio thread advances it with `next` or `skip` without allocating. Cutoff changes glide over about 20 ms. `setBypassed(true)` makes the next block bit-exact and leaves the filter state alone, so each effect can be A/B'd on its own.
+
+`--vinyl-eq` turns the effect on in `ListenDemo`. `--vinyl-low` and `--vinyl-high` set the corners in hertz.
 
 ## Build
 
@@ -102,4 +111,6 @@ The wrapper downloads Gradle 8.12.1 on first use. A JDK that already has Gradle 
 1. **Core** (done): format, source, sink, processor, chain, runner, tone, noise, and float-block tests.
 2. **Byte streams** (done): `StreamSource` / `StreamSink` for s16le and f32le, and `AudioProcess` for a subprocess such as `shairport-sync -o stdout` or `pw-play`.
 3. **Java Sound** (done): `JavaSoundSource` / `JavaSoundSink` and `ListenDemo`. Device tests skip when no mixer or line is available.
-4. LP emulator, one commit at a time: frequency response, mono bass with limited channel separation, saturation, noise and crackle (mostly correlated between the channels), wow and flutter, and a bypass for A/B listening.
+4. LP emulator, one commit at a time:
+   - **Frequency response** (done): `VinylFrequencyResponse`, plus shared `Biquad` and `SmoothedParameter`. `--vinyl-eq` in `ListenDemo`. Each processor has its own bypass.
+   - Still to come: mono bass with limited channel separation, saturation, noise and crackle (mostly correlated between the channels), wow and flutter, and a chain bypass for A/B listening.

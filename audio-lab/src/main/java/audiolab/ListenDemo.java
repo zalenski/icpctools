@@ -42,6 +42,7 @@ public final class ListenDemo {
         }
         boolean list = false;
         boolean input = false;
+        boolean vinylEq = false;
         double seconds = 3.0;
         double hz = 440.0;
         float amplitude = 0.2f;
@@ -51,12 +52,16 @@ public final class ListenDemo {
         PcmEncoding encoding = PcmEncoding.S16LE;
         String outputName = null;
         String inputName = null;
+        double vinylLowHz = VinylFrequencyResponse.DEFAULT_LOW_CUT_HZ;
+        double vinylHighHz = VinylFrequencyResponse.DEFAULT_HIGH_CUT_HZ;
         for (int i = 0; i < args.length; i++) {
             String arg = args[i];
             if (arg.equals("--list")) {
                 list = true;
             } else if (arg.equals("--input")) {
                 input = true;
+            } else if (arg.equals("--vinyl-eq")) {
+                vinylEq = true;
             } else if (arg.equals("--help")) {
                 throw new IllegalArgumentException("ListenDemo");
             } else if (arg.equals("--seconds") || arg.startsWith("--seconds=")) {
@@ -107,11 +112,35 @@ public final class ListenDemo {
                 if (!arg.startsWith("--input-name=")) {
                     i++;
                 }
+            } else if (arg.equals("--vinyl-low") || arg.startsWith("--vinyl-low=")) {
+                vinylLowHz = positiveDouble(valueOf(args, i, "--vinyl-low"), "--vinyl-low");
+                if (!arg.startsWith("--vinyl-low=")) {
+                    i++;
+                }
+            } else if (arg.equals("--vinyl-high") || arg.startsWith("--vinyl-high=")) {
+                vinylHighHz = positiveDouble(valueOf(args, i, "--vinyl-high"), "--vinyl-high");
+                if (!arg.startsWith("--vinyl-high=")) {
+                    i++;
+                }
             } else {
                 throw new IllegalArgumentException("unknown argument: " + arg);
             }
         }
-        return new Options(list, input, seconds, hz, amplitude, sampleRate, channels, bufferFrames, encoding, outputName, inputName);
+        return new Options(
+                list,
+                input,
+                seconds,
+                hz,
+                amplitude,
+                sampleRate,
+                channels,
+                bufferFrames,
+                encoding,
+                outputName,
+                inputName,
+                vinylEq,
+                vinylLowHz,
+                vinylHighHz);
     }
 
     private static void run(Options options) {
@@ -133,8 +162,13 @@ public final class ListenDemo {
                 source = new ToneSource(format, options.hz, options.amplitude, totalFrames);
                 System.out.println("Playing " + options.hz + " Hz for " + options.seconds + " s");
             }
+            Processor chain = new ProcessorChain();
+            if (options.vinylEq) {
+                chain = new ProcessorChain(new VinylFrequencyResponse(format, options.vinylLowHz, options.vinylHighHz));
+                System.out.println("Vinyl frequency response " + options.vinylLowHz + " Hz to " + options.vinylHighHz + " Hz");
+            }
             try {
-                new AudioRunner(source, new ProcessorChain(), sink).run(block);
+                new AudioRunner(source, chain, sink).run(block);
             } finally {
                 if (source instanceof LimitedSource) {
                     ((LimitedSource) source).close();
@@ -240,7 +274,8 @@ public final class ListenDemo {
     private static String usage() {
         return "Usage: ListenDemo [--list] [--input] [--seconds N] [--hz F] [--amplitude A]"
                 + " [--rate R] [--channels C] [--buffer-frames N] [--encoding s16le|f32le]"
-                + " [--output NAME] [--input-name NAME]";
+                + " [--output NAME] [--input-name NAME]"
+                + " [--vinyl-eq] [--vinyl-low HZ] [--vinyl-high HZ]";
     }
 
     static final class Options {
@@ -255,6 +290,9 @@ public final class ListenDemo {
         final PcmEncoding encoding;
         final String outputName;
         final String inputName;
+        final boolean vinylEq;
+        final double vinylLowHz;
+        final double vinylHighHz;
 
         Options(
                 boolean list,
@@ -267,7 +305,10 @@ public final class ListenDemo {
                 int bufferFrames,
                 PcmEncoding encoding,
                 String outputName,
-                String inputName) {
+                String inputName,
+                boolean vinylEq,
+                double vinylLowHz,
+                double vinylHighHz) {
             this.list = list;
             this.input = input;
             this.seconds = seconds;
@@ -279,6 +320,9 @@ public final class ListenDemo {
             this.encoding = encoding;
             this.outputName = outputName;
             this.inputName = inputName;
+            this.vinylEq = vinylEq;
+            this.vinylLowHz = vinylLowHz;
+            this.vinylHighHz = vinylHighHz;
         }
     }
 
