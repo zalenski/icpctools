@@ -4,8 +4,13 @@ package audiolab;
  * Acoustic feedback suppressor. It is not an LP effect: any live mic path can use it.
  * A short FFT looks for one persistent, strong, narrow peak. A fixed bank of narrow
  * peaking cuts deepens in steps while that peak stays, and releases slowly once it is gone.
- * The same rule catches a loud sine that never ramped. The FFT and the notch states are
- * allocated up front, so {@link #process(float[], int)} does not allocate.
+ * That rule also catches a loud sine whose early ramp was missed.
+ * While the tone is still quiet, a peak whose magnitude grows by a steady number of
+ * decibels per frame is notched early. The test is the interframe magnitude slope
+ * deviation of van Waterschoot and Moonen (2011): howling is a straight line in decibels.
+ * A strong harmonic, or a frequency that wanders, keeps a flute with vibrato from being cut.
+ * The FFT, the slope history, and the notch states are allocated up front, so
+ * {@link #process(float[], int)} does not allocate.
  */
 public final class FeedbackSuppressor implements Processor {
     public static final int REFERENCE_FFT = 2048;
@@ -18,10 +23,22 @@ public final class FeedbackSuppressor implements Processor {
     public static final double RELEASE_STEP_DB = 1.0;
     /** Peak power over the mean bin power, in dB. */
     public static final double PAPR_MIN_DB = 18.0;
-    /** Peak power over the next musical peak, in dB. A chord fails this. */
-    public static final double DOMINANCE_MIN_DB = 6.0;
+    /** Peak power over the next musical peak, in dB. A chord or a harmonic fails this. */
+    public static final double DOMINANCE_MIN_DB = 12.0;
     /** How loud the tone must be before this fallback rule cuts it. */
     public static final double LOUD_AMPLITUDE = 0.12;
+    /** Frames of magnitude history used for the early slope test. */
+    public static final int EARLY_FRAMES = 8;
+    /** Minimum mean rise, in dB per hop, before a quiet peak counts as howling. */
+    public static final double EARLY_SLOPE_DB = 0.5;
+    /** Maximum standard deviation of that slope, in dB. */
+    public static final double EARLY_IMSD_DB = 1.0;
+    /** Peak must sit this far above its strongest harmonic. */
+    public static final double EARLY_PHPR_DB = 12.0;
+    /** Maximum frequency wander across the early window, in Hz. */
+    public static final double EARLY_FREQ_STDEV_HZ = 6.0;
+    /** Early detection stops once the estimated amplitude reaches this. */
+    public static final double QUIET_AMPLITUDE = 0.08;
 
     private static final int PERSIST_HOPS = 4;
     private static final int RELEASE_HOLD_HOPS = 8;
@@ -46,6 +63,11 @@ public final class FeedbackSuppressor implements Processor {
     private int write;
     private int seen;
     private int sinceHop;
+    private final double[] magDb;
+    private final double[] freqHz;
+    private int histCount;
+    private int histAt;
+    private int histBin = -1;
     private int trackedBin = -1;
     private int persist;
 
@@ -77,6 +99,8 @@ public final class FeedbackSuppressor implements Processor {
         this.notchHz = new double[NOTCHES];
         this.notchDepth = new double[NOTCHES];
         this.notchIdle = new int[NOTCHES];
+        this.magDb = new double[EARLY_FRAMES];
+        this.freqHz = new double[EARLY_FRAMES];
         for (int slot = 0; slot < NOTCHES; slot++) {
             for (int channel = 0; channel < format.channels(); channel++) {
                 notches[slot][channel] = new Biquad();
@@ -171,6 +195,7 @@ public final class FeedbackSuppressor implements Processor {
         if (peak < 0) {
             trackedBin = -1;
             persist = 0;
+            clearHistory();
             releaseAll();
             return;
         }
@@ -180,6 +205,8 @@ public final class FeedbackSuppressor implements Processor {
             persist = 1;
         }
         trackedBin = peak;
+        double hz = frequency(peak);
+        remember(peak, hz, 10.0 * Math.log10(power[peak]));
         double mean = meanPower(bins);
         double papr = decibels(power[peak], mean);
         double dominance = dominance(bins, peak);
@@ -190,10 +217,128 @@ public final class FeedbackSuppressor implements Processor {
                 && amplitude >= LOUD_AMPLITUDE
                 && persist >= PERSIST_HOPS;
         int held = -1;
-        if (howl) {
-            held = hold(frequency(peak));
+        if (earlyHowl(peak, hz, amplitude) || howl) {
+            held = hold(hz);
         }
         releaseExcept(held);
+    }
+
+    private void remember(int peak, double hz, double db) {
+        if (!Double.isFinite(db) || !Double.isFinite(hz)) {
+            clearHistory();
+            return;
+        }
+        if (histBin < 0 || Math.abs(peak - histBin) > 2) {
+            magDb[0] = db;
+            freqHz[0] = hz;
+            histAt = 1;
+            histCount = 1;
+            histBin = peak;
+            return;
+        }
+        magDb[histAt] = db;
+        freqHz[histAt] = hz;
+        histAt++;
+        if (histAt == EARLY_FRAMES) {
+            histAt = 0;
+        }
+        if (histCount < EARLY_FRAMES) {
+            histCount++;
+        }
+        histBin = peak;
+    }
+
+    private void clearHistory() {
+        histCount = 0;
+        histAt = 0;
+        histBin = -1;
+    }
+
+    private boolean earlyHowl(int peak, double hz, double amplitude) {
+        if (histCount < EARLY_FRAMES) {
+            return false;
+        }
+        if (amplitude < 1.0e-4 || amplitude >= QUIET_AMPLITUDE) {
+            return false;
+        }
+        int slopes = EARLY_FRAMES - 1;
+        double slopeSum = 0.0;
+        double slopeSq = 0.0;
+        double previous = magDb[histAt];
+        int index = histAt + 1;
+        if (index == EARLY_FRAMES) {
+            index = 0;
+        }
+        for (int i = 0; i < slopes; i++) {
+            double db = magDb[index];
+            double slope = db - previous;
+            slopeSum += slope;
+            slopeSq += slope * slope;
+            previous = db;
+            index++;
+            if (index == EARLY_FRAMES) {
+                index = 0;
+            }
+        }
+        double meanSlope = slopeSum / slopes;
+        if (meanSlope < EARLY_SLOPE_DB) {
+            return false;
+        }
+        double variance = (slopeSq / slopes) - (meanSlope * meanSlope);
+        if (variance < 0.0) {
+            variance = 0.0;
+        }
+        if (Math.sqrt(variance) > EARLY_IMSD_DB) {
+            return false;
+        }
+        if (frequencyStdev() > EARLY_FREQ_STDEV_HZ) {
+            return false;
+        }
+        if (peakToHarmonicDb(peak, hz) < EARLY_PHPR_DB) {
+            return false;
+        }
+        return true;
+    }
+
+    private double frequencyStdev() {
+        double sum = 0.0;
+        for (int i = 0; i < EARLY_FRAMES; i++) {
+            sum += freqHz[i];
+        }
+        double mean = sum / EARLY_FRAMES;
+        double acc = 0.0;
+        for (int i = 0; i < EARLY_FRAMES; i++) {
+            double delta = freqHz[i] - mean;
+            acc += delta * delta;
+        }
+        return Math.sqrt(acc / EARLY_FRAMES);
+    }
+
+    private double peakToHarmonicDb(int peak, double hz) {
+        double harmonic = harmonicPower(hz * 2.0, peak);
+        double third = harmonicPower(hz * 3.0, peak);
+        if (third > harmonic) {
+            harmonic = third;
+        }
+        if (harmonic <= 0.0 || harmonic < power[peak] * 1.0e-8) {
+            return 100.0;
+        }
+        return decibels(power[peak], harmonic);
+    }
+
+    private double harmonicPower(double hz, int peak) {
+        int center = (int) Math.round(hz / binHz);
+        if (center <= peak + MAIN_LOBE_BINS || center >= power.length - 1) {
+            return 0.0;
+        }
+        double level = power[center];
+        if (power[center - 1] > level) {
+            level = power[center - 1];
+        }
+        if (power[center + 1] > level) {
+            level = power[center + 1];
+        }
+        return level;
     }
 
     /**

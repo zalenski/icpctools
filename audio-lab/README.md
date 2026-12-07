@@ -87,6 +87,7 @@ JDK 17 or newer. From `audio-lab`:
 ./gradlew run --args="--vinyl-wow --vinyl-wow-depth 0.4 --vinyl-flutter-depth 0.1"
 ./gradlew run --args="--vinyl-eq --vinyl-bass --vinyl-crossover 120 --vinyl-crosstalk=-20"
 ./gradlew run --args="--vinyl-eq --vinyl-low 40 --vinyl-high 8000 --input --seconds 10 --input-name Mic"
+./gradlew run --args="--feedback --input --seconds 10 --input-name Mic"
 ```
 
 `./gradlew run` plays 440 Hz at amplitude 0.2 for 3 seconds on the default output. `--list` prints mixer names with `playback` and `capture` counts; pass one of those names to `--output` or `--input-name`. Quote a name that contains spaces, and prefer the `=` form so the whole name stays one argument.
@@ -139,6 +140,10 @@ There is no oversampling. The curve is smooth and the default drive is modest (0
 Depth is the peak pitch deviation in percent. Defaults are 0.08% wow and 0.05% flutter. The delay line is allocated in the constructor for 2% on both, which is the maximum, so a block never allocates and raising the depth does not resize the line. At zero depth the read position is an integer (`baseDelayFrames()`), and the output is the input delayed by that many frames exactly. Depth slews over about 20 ms, including down to zero, so enabling, disabling, or changing it does not click. Bypass copies the next block through unchanged and does not touch the delay line.
 
 `--vinyl-wow` inserts the effect at the end of the chain, after surface noise, so the whole signal is time-warped. `--vinyl-wow-depth` and `--vinyl-flutter-depth` are percents from 0 to 2.
+
+## Feedback suppression
+
+`FeedbackSuppressor` is a general processor, not an LP effect. `--feedback` inserts it first, on the raw input, so a microphone and speakers can be tried with the command above. A short FFT watches for one strong narrow peak and deepens one of eight biquad notches. A tone that climbs by a steady number of decibels per frame is notched while it is still quiet. A flute-like tone, with harmonics and vibrato, is left alone. `--vinyl` does not turn this on.
 
 ## Build
 

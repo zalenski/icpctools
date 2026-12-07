@@ -44,6 +44,7 @@ public class ListenDemoTest {
         assertFalse(options.vinylWow);
         assertEquals(VinylWowFlutter.DEFAULT_WOW_PERCENT, options.vinylWowDepth, 0.0);
         assertEquals(VinylWowFlutter.DEFAULT_FLUTTER_PERCENT, options.vinylFlutterDepth, 0.0);
+        assertFalse(options.feedback);
         assertNull(options.leftTarget);
         assertNull(options.rightTarget);
         assertEquals(0.0, options.leftDelayMs, 0.0);
@@ -82,7 +83,8 @@ public class ListenDemoTest {
                 "--vinyl-seed", "-5",
                 "--vinyl-wow",
                 "--vinyl-wow-depth", "0.3",
-                "--vinyl-flutter-depth=0.12"
+                "--vinyl-flutter-depth=0.12",
+                "--feedback"
         });
         assertTrue(options.input);
         assertEquals(5.0, options.seconds, 0.0);
@@ -113,6 +115,7 @@ public class ListenDemoTest {
         assertTrue(options.vinylWow);
         assertEquals(0.3, options.vinylWowDepth, 0.0);
         assertEquals(0.12, options.vinylFlutterDepth, 0.0);
+        assertTrue(options.feedback);
     }
 
     @Test
@@ -206,6 +209,7 @@ public class ListenDemoTest {
         assertTrue(options.vinylNoise);
         assertFalse(options.vinylScratch);
         assertTrue(options.vinylWow);
+        assertFalse(options.feedback);
         assertEquals(1.2, options.vinylDrive, 0.0);
     }
 

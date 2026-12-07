@@ -52,6 +52,7 @@ public final class ListenDemo {
         boolean vinylScratch = false;
         boolean vinylWow = false;
         boolean vinylAll = false;
+        boolean feedback = false;
         double seconds = 3.0;
         double hz = 440.0;
         float amplitude = 0.2f;
@@ -99,6 +100,8 @@ public final class ListenDemo {
                 vinylScratch = true;
             } else if (arg.equals("--vinyl-wow")) {
                 vinylWow = true;
+            } else if (arg.equals("--feedback")) {
+                feedback = true;
             } else if (arg.equals("--help")) {
                 throw new IllegalArgumentException("ListenDemo");
             } else if (arg.equals("--seconds") || arg.startsWith("--seconds=")) {
@@ -300,6 +303,7 @@ public final class ListenDemo {
                 vinylWow,
                 vinylWowDepth,
                 vinylFlutterDepth,
+                feedback,
                 leftTarget,
                 rightTarget,
                 leftDelayMs,
@@ -540,8 +544,13 @@ public final class ListenDemo {
     }
 
     private static ProcessorChain chain(AudioFormat format, Options options) {
-        Processor[] stages = new Processor[5];
+        Processor[] stages = new Processor[6];
         int count = 0;
+        if (options.feedback) {
+            stages[count] = new FeedbackSuppressor(format);
+            count++;
+            System.out.println("Feedback suppressor");
+        }
         if (options.vinylEq) {
             stages[count] = new VinylFrequencyResponse(format, options.vinylLowHz, options.vinylHighHz);
             count++;
@@ -595,7 +604,10 @@ public final class ListenDemo {
         if (count == 4) {
             return new ProcessorChain(stages[0], stages[1], stages[2], stages[3]);
         }
-        return new ProcessorChain(stages[0], stages[1], stages[2], stages[3], stages[4]);
+        if (count == 5) {
+            return new ProcessorChain(stages[0], stages[1], stages[2], stages[3], stages[4]);
+        }
+        return new ProcessorChain(stages[0], stages[1], stages[2], stages[3], stages[4], stages[5]);
     }
 
     private static void listMixers() {
@@ -750,6 +762,7 @@ public final class ListenDemo {
                 + " [--vinyl-noise] [--vinyl-hiss L] [--vinyl-crackle L] [--vinyl-crackle-rate HZ]"
                 + " [--vinyl-scratch] [--vinyl-seed N]"
                 + " [--vinyl-wow] [--vinyl-wow-depth P] [--vinyl-flutter-depth P]"
+                + " [--feedback]"
                 + " [--left-target NODE] [--right-target NODE] [--left-delay-ms MS] [--right-delay-ms MS]"
                 + " [--split-mono]";
     }
@@ -785,6 +798,7 @@ public final class ListenDemo {
         final boolean vinylWow;
         final double vinylWowDepth;
         final double vinylFlutterDepth;
+        final boolean feedback;
         final String leftTarget;
         final String rightTarget;
         final double leftDelayMs;
@@ -822,6 +836,7 @@ public final class ListenDemo {
                 boolean vinylWow,
                 double vinylWowDepth,
                 double vinylFlutterDepth,
+                boolean feedback,
                 String leftTarget,
                 String rightTarget,
                 double leftDelayMs,
@@ -857,6 +872,7 @@ public final class ListenDemo {
             this.vinylWow = vinylWow;
             this.vinylWowDepth = vinylWowDepth;
             this.vinylFlutterDepth = vinylFlutterDepth;
+            this.feedback = feedback;
             this.leftTarget = leftTarget;
             this.rightTarget = rightTarget;
             this.leftDelayMs = leftDelayMs;
