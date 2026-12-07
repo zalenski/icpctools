@@ -55,6 +55,14 @@ public final class VolumeCompensation implements Processor {
         return volume.target();
     }
 
+    /**
+     * Gain applied to the last block on the audio thread.
+     * The meter reads this after {@link #process(float[], int)} so it matches that block.
+     */
+    public double appliedGain() {
+        return volume.current();
+    }
+
     @Override
     public void process(float[] buffer, int frames) {
         if (buffer == null) {

@@ -673,13 +673,13 @@ public final class LpPlayerUi {
         DeEsser deesser = new DeEsser(format);
         TransientShaper transients = new TransientShaper(format);
         CrestMeter crest = new CrestMeter(format);
-        VuMeter vu = new VuMeter(format);
         ProcessorChain chain = new ProcessorChain(eq, bass, saturation, noise, wow);
         DelayLine delay = new DelayLine(format);
         VolumeCompensation volume = new VolumeCompensation(
                 format,
                 new ProcessorChain(declipper, feedback, deesser, transients, chain, delay, crest));
         NeedleGate gate = new NeedleGate(format, volume);
+        VuMeter vu = new VuMeter(format, volume);
         return new Effects(
                 eq, bass, saturation, noise, wow, feedback, declipper, deesser, transients, crest, vu, chain, gate, delay, volume);
     }

@@ -38,6 +38,41 @@ public class VuMeterTest {
     }
 
     @Test
+    public void twelveDecibelsOfVolumeMovesTheNeedleByAboutOne() {
+        assertEquals(0.9, VuMeter.VU_VOLUME_COMPENSATION, 0.0);
+        assertEquals(1.0, VuMeter.compensationGain(1.0), 1.0e-12);
+        double volume = Math.pow(10.0, -12.0 / 20.0);
+        double residualDb = 20.0 * Math.log10(volume * VuMeter.compensationGain(volume));
+        assertEquals(-1.2, residualDb, 0.02);
+        assertEquals(0.0, VuMeter.compensationGain(0.0), 0.0);
+        assertEquals(0.0, VuMeter.compensationGain(VolumeCompensation.MIN_VOLUME / 2.0), 0.0);
+        assertEquals(0.0, VuMeter.compensationGain(Double.NaN), 0.0);
+        assertEquals(0.0, VuMeter.compensationGain(-0.1), 0.0);
+        assertTrue(VuMeter.compensationGain(VolumeCompensation.MIN_VOLUME) > 1.0);
+
+        AudioFormat format = new AudioFormat(8_000, 1);
+        VolumeCompensation levels = new VolumeCompensation(format, new ProcessorChain(), volume, 0.0);
+        levels.snapVolume(volume);
+        VuMeter meter = new VuMeter(format, levels);
+        float[] block = new float[format.sampleRate()];
+        for (int i = 0; i < block.length; i++) {
+            block[i] = 0.25f;
+        }
+        float[] copy = block.clone();
+        meter.process(block, block.length);
+        assertEquals(copy[0], block[0], 0f);
+        double expected = 0.25 * VuMeter.compensationGain(volume);
+        assertEquals(expected, meter.rms(0), 1.0e-4);
+        assertEquals(expected, meter.peak(0), 1.0e-4);
+
+        levels.snapVolume(0.0);
+        meter.process(block, block.length);
+        assertEquals(0.25f, block[0], 0f);
+        assertEquals(0f, meter.rms(0), 0f);
+        assertEquals(0f, meter.peak(0), 0f);
+    }
+
+    @Test
     public void monoFeedsBothNeedles() {
         AudioFormat format = new AudioFormat(8_000, 1);
         float[] block = new float[format.sampleRate()];

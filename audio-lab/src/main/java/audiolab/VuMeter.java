@@ -5,10 +5,18 @@ import java.util.concurrent.atomic.AtomicInteger;
 /**
  * Stereo levels for the VU meter, measured on the block it is given.
  * Place it after every other processor so the reading is the final output.
+ * The level is that output divided by {@code volume^k}, with {@code k} =
+ * {@link #VU_VOLUME_COMPENSATION}, so the needles mostly ignore the system volume.
+ * Near silence the scale is zero, so a tiny volume cannot send the needles off the scale.
  * The audio thread only stores an RMS and a peak per channel. It does not allocate.
  * The window turns those into needle motion.
  */
 public final class VuMeter implements Processor {
+    /**
+     * How much of the system volume to undo. {@code 0.9} leaves a tenth of the change,
+     * so {@code -12} dB of volume moves the needles about {@code -1.2} dB.
+     */
+    public static final double VU_VOLUME_COMPENSATION = 0.9;
     /** A sample this close to full scale lights the lamp even when the block is otherwise quiet. */
     public static final float CLIP_PEAK = 0.99f;
     /** Lamp threshold on the block RMS, in VU. {@code +3} is {@code -15} dBFS with the 0 VU reference. */
@@ -19,16 +27,33 @@ public final class VuMeter implements Processor {
     static final float LED_RMS = (float) (REFERENCE_AMPLITUDE * Math.pow(10.0, PEAK_LED_VU / 20.0));
 
     private final AudioFormat format;
+    private final VolumeCompensation volume;
     private final AtomicInteger leftRms = new AtomicInteger();
     private final AtomicInteger rightRms = new AtomicInteger();
     private final AtomicInteger leftPeak = new AtomicInteger();
     private final AtomicInteger rightPeak = new AtomicInteger();
 
     public VuMeter(AudioFormat format) {
+        this(format, null);
+    }
+
+    public VuMeter(AudioFormat format, VolumeCompensation volume) {
         if (format == null) {
             throw new IllegalArgumentException("format");
         }
         this.format = format;
+        this.volume = volume;
+    }
+
+    /**
+     * Scale for the final output: {@code 1 / volume^k}.
+     * Below {@link VolumeCompensation#MIN_VOLUME} the scale is {@code 0}.
+     */
+    public static double compensationGain(double volume) {
+        if (!Double.isFinite(volume) || volume < VolumeCompensation.MIN_VOLUME) {
+            return 0.0;
+        }
+        return Math.pow(volume, -VU_VOLUME_COMPENSATION);
     }
 
     /** Linear deflection for an RMS. {@code 1} is the 0 VU mark. */
@@ -105,14 +130,19 @@ public final class VuMeter implements Processor {
                 }
             }
         }
-        publish(leftRms, leftPeak, sumLeft, peakLeft, frames);
-        publish(rightRms, rightPeak, sumRight, peakRight, frames);
+        double gain = 1.0;
+        if (volume != null) {
+            gain = compensationGain(volume.appliedGain());
+        }
+        publish(leftRms, leftPeak, sumLeft, peakLeft, frames, gain);
+        publish(rightRms, rightPeak, sumRight, peakRight, frames, gain);
     }
 
-    private static void publish(AtomicInteger rmsBits, AtomicInteger peakBits, double sum, float peak, int frames) {
-        float rms = (float) Math.sqrt(sum / frames);
+    private static void publish(AtomicInteger rmsBits, AtomicInteger peakBits, double sum, float peak, int frames, double gain) {
+        float rms = (float) (Math.sqrt(sum / frames) * gain);
+        float scaledPeak = (float) (peak * gain);
         rmsBits.set(Float.floatToIntBits(rms));
-        peakBits.set(Float.floatToIntBits(peak));
+        peakBits.set(Float.floatToIntBits(scaledPeak));
     }
 
     private static int bits(int channel, AtomicInteger left, AtomicInteger right) {
