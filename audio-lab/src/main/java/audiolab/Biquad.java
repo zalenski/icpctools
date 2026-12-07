@@ -27,6 +27,21 @@ public final class Biquad {
         assign(oneMinusCos * 0.5, oneMinusCos, oneMinusCos * 0.5, 1.0 + alpha, -2.0 * cos, 1.0 - alpha);
     }
 
+    /**
+     * Peaking cut or boost. {@code gainDb} is the level at {@code frequencyHz}; a negative value is a notch.
+     * State is kept, so deepening the cut while audio runs does not clear the filter.
+     */
+    public void setPeak(double sampleRate, double frequencyHz, double q, double gainDb) {
+        if (!Double.isFinite(gainDb)) {
+            throw new IllegalArgumentException("gainDb");
+        }
+        double w0 = radians(sampleRate, frequencyHz, q);
+        double cos = Math.cos(w0);
+        double a = Math.pow(10.0, gainDb / 40.0);
+        double alpha = Math.sin(w0) / (2.0 * q);
+        assign(1.0 + (alpha * a), -2.0 * cos, 1.0 - (alpha * a), 1.0 + (alpha / a), -2.0 * cos, 1.0 - (alpha / a));
+    }
+
     public void setHighPass(double sampleRate, double frequencyHz, double q) {
         double w0 = radians(sampleRate, frequencyHz, q);
         double cos = Math.cos(w0);
