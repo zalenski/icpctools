@@ -209,6 +209,7 @@ public final class LpPlayerUi {
         SideProgram program = new SideProgram();
         SidePerformer performer = new SidePerformer();
         NowPlayingCliControl nowPlaying = new NowPlayingCliControl();
+        NowPlayingWatch watch = NowPlayingWatch.open(nowPlaying);
         AtomicInteger sideGeneration = new AtomicInteger();
         JFrame frame = new JFrame("LP Player");
         frame.setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
@@ -220,7 +221,7 @@ public final class LpPlayerUi {
         JLabel now = new JLabel("Nothing playing");
         now.setAlignmentX(Component.LEFT_ALIGNMENT);
         panel.add(now);
-        JLabel roundTrip = new JLabel(nowPlaying.roundTripText());
+        JLabel roundTrip = new JLabel(watch.sourceText());
         roundTrip.setAlignmentX(Component.LEFT_ALIGNMENT);
         panel.add(roundTrip);
 
@@ -512,27 +513,19 @@ public final class LpPlayerUi {
         });
 
         Thread poller = new Thread(() -> {
-            long previousSuccess = -1L;
             TrackClock trackClock = new TrackClock();
+            long eventWait = 0L;
             while (!Thread.currentThread().isInterrupted()) {
                 long started = clock.nanoTime();
-                PlaybackSnapshot snapshot;
-                boolean fresh;
+                NowPlayingUpdate update;
                 try {
-                    snapshot = nowPlaying.snapshot();
-                    fresh = true;
-                } catch (RuntimeException ex) {
-                    snapshot = PlaybackSnapshot.none();
-                    fresh = false;
+                    update = watch.await(eventWait);
+                } catch (InterruptedException ex) {
+                    return;
                 }
                 long finished = clock.nanoTime();
-                long sincePoll = -1L;
-                if (previousSuccess >= 0L && finished >= previousSuccess) {
-                    sincePoll = finished - previousSuccess;
-                }
-                if (fresh) {
-                    previousSuccess = finished;
-                }
+                PlaybackSnapshot snapshot = update.snapshot();
+                long sincePoll = update.sincePreviousNanos();
                 long spent = finished - started;
                 if (spent < 0L) {
                     spent = 0L;
@@ -558,7 +551,7 @@ public final class LpPlayerUi {
                 if (live != null) {
                     shown = shown.withPosition(live);
                 }
-                String timing = nowPlaying.roundTripText();
+                String timing = update.sourceText();
                 String labelText = shown.text();
                 SwingUtilities.invokeLater(() -> {
                     now.setText(labelText);
@@ -582,7 +575,7 @@ public final class LpPlayerUi {
                         message.setText(label);
                     });
                     Double elapsed = shown.positionSeconds();
-                    long trip = nowPlaying.lastRoundTripNanos();
+                    long trip = update.observationNanos();
                     int clear = SidePerformer.albumFrames(
                             new AudioFormat(options.sampleRate, AudioFormat.DEFAULT_CHANNELS),
                             elapsed,
@@ -611,12 +604,17 @@ public final class LpPlayerUi {
                         return;
                     }
                 }
-                long target = SideProgram.pollNanos(down, expired && !holding, nowPlaying.lastRoundTripNanos());
-                long pause = SideProgram.waitNanos(target, spent);
-                try {
-                    Thread.sleep(pause / 1_000_000L, (int) (pause % 1_000_000L));
-                } catch (InterruptedException ex) {
-                    return;
+                long target = SideProgram.pollNanos(down, expired && !holding, update.roundTripNanos());
+                if (watch.eventsActive()) {
+                    eventWait = target;
+                } else {
+                    eventWait = 0L;
+                    long pause = SideProgram.waitNanos(target, spent);
+                    try {
+                        Thread.sleep(pause / 1_000_000L, (int) (pause % 1_000_000L));
+                    } catch (InterruptedException ex) {
+                        return;
+                    }
                 }
             }
         }, "audio-lab-now-playing");
@@ -682,6 +680,7 @@ public final class LpPlayerUi {
             @Override
             public void windowClosing(WindowEvent event) {
                 poller.interrupt();
+                watch.close();
                 volumePoller.interrupt();
                 timer.stop();
                 playTimeTimer.stop();
