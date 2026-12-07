@@ -174,6 +174,58 @@ public class ListenDemoTest {
         assertThrows(IllegalArgumentException.class, () -> {
             ListenDemo.parse(new String[] {"--left-target", "L", "--right-target", "R", "--channels", "1"});
         });
+        assertThrows(IllegalArgumentException.class, () -> {
+            ListenDemo.parse(new String[] {"--input", "--input-name", "BlackHole 2ch", "--output", "BlackHole 2ch"});
+        });
+        assertThrows(IllegalArgumentException.class, () -> {
+            ListenDemo.parse(new String[] {"--input", "--input-name", "Speakers", "--output", "speakers"});
+        });
+        assertThrows(IllegalArgumentException.class, () -> {
+            ListenDemo.parse(new String[] {"--output", "BlackHole 2ch"});
+        });
+        assertThrows(IllegalArgumentException.class, () -> {
+            ListenDemo.parse(new String[] {"--input", "--input-name=BlackHole 2ch"});
+        });
+    }
+
+    @Test
+    public void vinylEnablesEveryEffectAndNamesBothDevices() {
+        ListenDemo.Options options = ListenDemo.parse(new String[] {
+                "--input",
+                "--input-name=BlackHole 2ch",
+                "--output=MacBook Pro Speakers",
+                "--vinyl",
+                "--vinyl-drive", "1.2"
+        });
+        assertTrue(options.input);
+        assertEquals("BlackHole 2ch", options.inputName);
+        assertEquals("MacBook Pro Speakers", options.outputName);
+        assertTrue(options.vinylEq);
+        assertTrue(options.vinylBass);
+        assertTrue(options.vinylSat);
+        assertTrue(options.vinylNoise);
+        assertFalse(options.vinylScratch);
+        assertTrue(options.vinylWow);
+        assertEquals(1.2, options.vinylDrive, 0.0);
+    }
+
+    @Test
+    public void resolvedBlackHoleOutputIsRefused() {
+        javax.sound.sampled.Mixer.Info blackHole = mixer("BlackHole 2ch");
+        javax.sound.sampled.Mixer.Info speakers = mixer("MacBook Pro Speakers");
+        javax.sound.sampled.Mixer.Info[] mixers = new javax.sound.sampled.Mixer.Info[] {speakers, blackHole};
+        assertThrows(IllegalArgumentException.class, () -> {
+            ListenDemo.checkResolved("BlackHole", "2ch", mixers);
+        });
+        ListenDemo.checkResolved("BlackHole 2ch", "MacBook Pro Speakers", mixers);
+        assertThrows(IllegalArgumentException.class, () -> {
+            ListenDemo.checkResolved(null, "2ch", mixers);
+        });
+    }
+
+    private static javax.sound.sampled.Mixer.Info mixer(String name) {
+        return new javax.sound.sampled.Mixer.Info(name, "test", "test", "1") {
+        };
     }
 
     @Test

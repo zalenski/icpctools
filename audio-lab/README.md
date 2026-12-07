@@ -66,7 +66,7 @@ new AudioRunner(airplay.source(), new ProcessorChain(), speakers.sink()).run(blo
 
 s16le is the default. macOS Java Sound accepts signed 16-bit little-endian more reliably than `PCM_FLOAT`.
 
-`ListenDemo` plays a tone through the chain to the output, or, with `--input`, copies a capture line to the output. The processing block is at most 256 frames; the line buffer stays at `--buffer-frames` (default 1024). `--vinyl-eq`, `--vinyl-bass`, `--vinyl-sat`, `--vinyl-noise`, and `--vinyl-wow` insert those effects in that order.
+`ListenDemo` plays a tone through the chain to the output, or, with `--input`, copies a capture line to the output. The processing block is at most 256 frames; the line buffer stays at `--buffer-frames` (default 1024). `--vinyl-eq`, `--vinyl-bass`, `--vinyl-sat`, `--vinyl-noise`, and `--vinyl-wow` insert those effects in that order. `--vinyl` turns all five on. While any of them are on, Enter bypasses the whole chain and Enter again brings it back. `--output` must name the speakers when the input is BlackHole. An output whose name is BlackHole, and the same name for input and output, are refused.
 
 `SplitSpeakerSink` takes that stereo block and writes the left channel to one `AudioSink` and the right channel to another. Each output is mono, or a stereo duplicate of its channel. Each side has a delay, in samples or milliseconds, on a buffer allocated up front. Changing the delay while audio is running slews to the new offset. `--left-target` and `--right-target` start two `pw-play --target <node>` processes instead of a Java Sound line. The default layout duplicates each channel into stereo. `--split-mono` sends one channel. `--left-delay-ms` and `--right-delay-ms` set the starting delays, up to two seconds.
 
@@ -167,4 +167,4 @@ The wrapper downloads Gradle 8.12.1 on first use. A JDK that already has Gradle 
    - **Saturation** (done): `VinylSaturation`. Asymmetric soft clip, drive, mix, and an inner-groove side position. `--vinyl-sat` in `ListenDemo`.
    - **Surface noise** (done): `VinylSurfaceNoise`. Filtered hiss, correlated crackle, occasional pops, and an optional 33 1/3 rpm scratch. `--vinyl-noise` in `ListenDemo`.
    - **Wow and flutter** (done): `VinylWowFlutter`. Modulated Hermite delay, wow at 33 1/3 rpm and flutter around 4–10 Hz. `--vinyl-wow` in `ListenDemo`.
-   - Still to come: a chain bypass for A/B listening.
+   - **Chain bypass** (done): `ProcessorChain.setBypassed`. Enter in `ListenDemo` toggles it. `--vinyl` enables the whole chain.

@@ -1,5 +1,6 @@
 package audiolab;
 
+import java.io.IOException;
 import java.util.List;
 
 import javax.sound.sampled.AudioSystem;
@@ -50,6 +51,7 @@ public final class ListenDemo {
         boolean vinylNoise = false;
         boolean vinylScratch = false;
         boolean vinylWow = false;
+        boolean vinylAll = false;
         double seconds = 3.0;
         double hz = 440.0;
         float amplitude = 0.2f;
@@ -83,6 +85,8 @@ public final class ListenDemo {
                 list = true;
             } else if (arg.equals("--input")) {
                 input = true;
+            } else if (arg.equals("--vinyl")) {
+                vinylAll = true;
             } else if (arg.equals("--vinyl-eq")) {
                 vinylEq = true;
             } else if (arg.equals("--vinyl-bass")) {
@@ -236,6 +240,13 @@ public final class ListenDemo {
                 throw new IllegalArgumentException("unknown argument: " + arg);
             }
         }
+        if (vinylAll) {
+            vinylEq = true;
+            vinylBass = true;
+            vinylSat = true;
+            vinylNoise = true;
+            vinylWow = true;
+        }
         boolean split = leftTarget != null || rightTarget != null || splitMono || leftDelayMs != 0.0 || rightDelayMs != 0.0;
         if (split) {
             if (leftTarget == null || rightTarget == null) {
@@ -254,6 +265,9 @@ public final class ListenDemo {
             if (delaySamples(rightDelayMs, sampleRate) > maxDelay) {
                 throw new IllegalArgumentException("--right-delay-ms is longer than 2 seconds");
             }
+        }
+        if (leftTarget == null) {
+            checkDevices(inputName, outputName);
         }
         return new Options(
                 list,
@@ -305,6 +319,7 @@ public final class ListenDemo {
             runSplit(options, format, totalFrames, blockFrames, block);
             return;
         }
+        guardResolvedDevices(options);
         JavaSoundSink sink = new JavaSoundSink(format, options.encoding, options.bufferFrames, options.outputName);
         try {
             AudioSource source;
@@ -317,7 +332,9 @@ public final class ListenDemo {
                 System.out.println("Playing " + options.hz + " Hz for " + options.seconds + " s");
             }
             try {
-                new AudioRunner(source, chain(format, options), sink).run(block);
+                ProcessorChain chain = chain(format, options);
+                watchBypass(options, chain);
+                new AudioRunner(source, chain, sink).run(block);
             } finally {
                 if (source instanceof LimitedSource) {
                     ((LimitedSource) source).close();
@@ -373,7 +390,9 @@ public final class ListenDemo {
                 System.out.println("Playing " + options.hz + " Hz to " + options.leftTarget + " and " + options.rightTarget + " for " + options.seconds + " s");
             }
             try {
-                new AudioRunner(source, chain(format, options), sink).run(block);
+                ProcessorChain chain = chain(format, options);
+                watchBypass(options, chain);
+                new AudioRunner(source, chain, sink).run(block);
             } finally {
                 if (source instanceof LimitedSource) {
                     ((LimitedSource) source).close();
@@ -383,6 +402,125 @@ public final class ListenDemo {
             left.close();
             right.close();
         }
+    }
+
+    /**
+     * Refuses a BlackHole output, and refuses an input that is BlackHole when no output was named.
+     * The system output is BlackHole in the Mac loopback setup, so the default Java output would feed itself.
+     * Also refuses the same name on both sides.
+     */
+    static void checkDevices(String inputName, String outputName) {
+        if (inputName != null && outputName != null && inputName.equalsIgnoreCase(outputName)) {
+            throw new IllegalArgumentException("input and output are the same device");
+        }
+        if (isBlackHole(outputName)) {
+            throw new IllegalArgumentException("output must not be BlackHole");
+        }
+        if ((outputName == null || outputName.isEmpty()) && isBlackHole(inputName)) {
+            throw new IllegalArgumentException("pass --output with the speakers; the default output must not be BlackHole");
+        }
+    }
+
+    /**
+     * Same rules after substring matching. A short name can still land on BlackHole.
+     */
+    static void checkResolved(String inputName, String outputName, Mixer.Info[] mixers) {
+        if (mixers == null) {
+            throw new IllegalArgumentException("mixers");
+        }
+        Mixer.Info in = MixerSelector.find(mixers, inputName);
+        Mixer.Info out = MixerSelector.find(mixers, outputName);
+        if (out != null && isBlackHole(out.getName())) {
+            throw new IllegalArgumentException("output must not be BlackHole");
+        }
+        if (in != null && out != null && in.getName().equalsIgnoreCase(out.getName())) {
+            throw new IllegalArgumentException("input and output are the same device");
+        }
+    }
+
+    static boolean isBlackHole(String name) {
+        if (name == null) {
+            return false;
+        }
+        String needle = "blackhole";
+        int limit = name.length() - needle.length();
+        if (limit < 0) {
+            return false;
+        }
+        for (int i = 0; i <= limit; i++) {
+            if (name.regionMatches(true, i, needle, 0, needle.length())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void guardResolvedDevices(Options options) {
+        Mixer.Info[] mixers = AudioSystem.getMixerInfo();
+        if (mixers.length == 0) {
+            return;
+        }
+        if (options.outputName == null && blackHolePresent(mixers)) {
+            System.err.println("BlackHole is installed. Pass --output with the speakers so playback does not follow a BlackHole system output.");
+        }
+        checkResolved(options.inputName, options.outputName, mixers);
+    }
+
+    private static boolean blackHolePresent(Mixer.Info[] mixers) {
+        for (int i = 0; i < mixers.length; i++) {
+            Mixer.Info mixer = mixers[i];
+            if (mixer != null && isBlackHole(mixer.getName())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasVinyl(Options options) {
+        if (options.vinylEq) {
+            return true;
+        }
+        if (options.vinylBass) {
+            return true;
+        }
+        if (options.vinylSat) {
+            return true;
+        }
+        if (options.vinylNoise) {
+            return true;
+        }
+        return options.vinylWow;
+    }
+
+    private static void watchBypass(Options options, ProcessorChain chain) {
+        if (!hasVinyl(options)) {
+            return;
+        }
+        System.out.println("Press Enter to bypass the vinyl chain. Press Enter again to hear it.");
+        Thread keys = new Thread(() -> {
+            byte[] one = new byte[1];
+            try {
+                while (true) {
+                    int n = System.in.read(one);
+                    if (n < 0) {
+                        return;
+                    }
+                    if (one[0] == '\n' || one[0] == '\r') {
+                        boolean bypassed = !chain.bypassed();
+                        chain.setBypassed(bypassed);
+                        if (bypassed) {
+                            System.out.println("bypass on");
+                        } else {
+                            System.out.println("bypass off");
+                        }
+                    }
+                }
+            } catch (IOException ex) {
+                // The runner is finished, or the terminal closed stdin.
+            }
+        }, "audio-lab-bypass");
+        keys.setDaemon(true);
+        keys.start();
     }
 
     private static int delayBudget(int sampleRate) {
@@ -401,7 +539,7 @@ public final class ListenDemo {
         return (int) Math.round(samples);
     }
 
-    private static Processor chain(AudioFormat format, Options options) {
+    private static ProcessorChain chain(AudioFormat format, Options options) {
         Processor[] stages = new Processor[5];
         int count = 0;
         if (options.vinylEq) {
@@ -606,7 +744,7 @@ public final class ListenDemo {
         return "Usage: ListenDemo [--list] [--input] [--seconds N] [--hz F] [--amplitude A]"
                 + " [--rate R] [--channels C] [--buffer-frames N] [--encoding s16le|s32le|f32le]"
                 + " [--output NAME] [--input-name NAME]"
-                + " [--vinyl-eq] [--vinyl-low HZ] [--vinyl-high HZ]"
+                + " [--vinyl] [--vinyl-eq] [--vinyl-low HZ] [--vinyl-high HZ]"
                 + " [--vinyl-bass] [--vinyl-crossover HZ] [--vinyl-crosstalk DB]"
                 + " [--vinyl-sat] [--vinyl-drive D] [--vinyl-mix M] [--vinyl-side S]"
                 + " [--vinyl-noise] [--vinyl-hiss L] [--vinyl-crackle L] [--vinyl-crackle-rate HZ]"

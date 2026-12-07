@@ -1,6 +1,7 @@
 package audiolab;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -51,6 +52,24 @@ public class ProcessorChainTest {
         new ProcessorChain().process(block, 1);
         assertEquals(1f, block[0], 0f);
         assertEquals(2f, block[1], 0f);
+    }
+
+    @Test
+    public void bypassSkipsEveryProcessor() {
+        AudioFormat format = AudioFormat.DEFAULT;
+        float[] block = new float[] {1f, 2f};
+        ProcessorChain chain = new ProcessorChain(new AddProcessor(format, 1f));
+        assertFalse(chain.bypassed());
+        chain.setBypassed(true);
+        chain.process(block, 1);
+        assertEquals(1f, block[0], 0f);
+        assertEquals(2f, block[1], 0f);
+        chain.setBypassed(false);
+        assertFalse(chain.bypassed());
+        chain.process(block, 1);
+        assertEquals(2f, block[0], 0f);
+        assertEquals(3f, block[1], 0f);
+        assertFalse(new ProcessorChain().bypassed());
     }
 
     @Test
