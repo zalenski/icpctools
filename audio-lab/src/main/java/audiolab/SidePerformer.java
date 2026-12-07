@@ -38,29 +38,44 @@ public final class SidePerformer {
 
     /**
      * How many seconds of the new album are already in the delay.
-     * That is the track's elapsed time, plus half the measured round trip, plus {@link #ALBUM_MARGIN_SECONDS}.
-     * A missing or negative elapsed time counts as zero. An unknown round trip counts as zero.
+     * A known elapsed time uses that time, plus half the measured round trip,
+     * plus {@link #ALBUM_MARGIN_SECONDS}.
+     * Elapsed time of zero, or none at all, uses the time since the previous
+     * successful poll, plus the whole round trip, plus the margin.
+     * That estimate is never longer than {@link DelayLine#DEFAULT_SECONDS}.
+     * An unknown round trip or poll gap counts as zero.
      */
-    public static double albumSeconds(Double elapsedSeconds, long roundTripNanos) {
-        double elapsed = 0.0;
-        if (elapsedSeconds != null && Double.isFinite(elapsedSeconds) && elapsedSeconds > 0.0) {
-            elapsed = elapsedSeconds;
-        }
-        double halfTrip = 0.0;
+    public static double albumSeconds(Double elapsedSeconds, long roundTripNanos, long sincePollNanos) {
+        double trip = 0.0;
         if (roundTripNanos > 0L) {
-            halfTrip = (roundTripNanos * 0.5) / 1_000_000_000.0;
+            trip = roundTripNanos / 1_000_000_000.0;
         }
-        return elapsed + halfTrip + ALBUM_MARGIN_SECONDS;
+        if (elapsedSeconds != null && Double.isFinite(elapsedSeconds) && elapsedSeconds > 0.0) {
+            return elapsedSeconds + (trip * 0.5) + ALBUM_MARGIN_SECONDS;
+        }
+        double since = 0.0;
+        if (sincePollNanos > 0L) {
+            since = sincePollNanos / 1_000_000_000.0;
+        }
+        double seconds = since + trip + ALBUM_MARGIN_SECONDS;
+        if (seconds > DelayLine.DEFAULT_SECONDS) {
+            seconds = DelayLine.DEFAULT_SECONDS;
+        }
+        return seconds;
     }
 
     /**
      * {@link #albumSeconds} as a frame count at {@code format}'s sample rate.
      */
-    public static int albumFrames(AudioFormat format, Double elapsedSeconds, long roundTripNanos) {
+    public static int albumFrames(
+            AudioFormat format,
+            Double elapsedSeconds,
+            long roundTripNanos,
+            long sincePollNanos) {
         if (format == null) {
             throw new IllegalArgumentException("format");
         }
-        double seconds = albumSeconds(elapsedSeconds, roundTripNanos);
+        double seconds = albumSeconds(elapsedSeconds, roundTripNanos, sincePollNanos);
         if (!Double.isFinite(seconds) || seconds <= 0.0) {
             return 0;
         }

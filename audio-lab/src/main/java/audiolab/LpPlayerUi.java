@@ -442,15 +442,27 @@ public final class LpPlayerUi {
         });
 
         Thread poller = new Thread(() -> {
+            long previousSuccess = -1L;
             while (!Thread.currentThread().isInterrupted()) {
                 long started = clock.nanoTime();
                 PlaybackSnapshot snapshot;
+                boolean fresh;
                 try {
                     snapshot = nowPlaying.snapshot();
+                    fresh = true;
                 } catch (RuntimeException ex) {
                     snapshot = PlaybackSnapshot.none();
+                    fresh = false;
                 }
-                long spent = clock.nanoTime() - started;
+                long finished = clock.nanoTime();
+                long sincePoll = -1L;
+                if (previousSuccess >= 0L && finished >= previousSuccess) {
+                    sincePoll = finished - previousSuccess;
+                }
+                if (fresh) {
+                    previousSuccess = finished;
+                }
+                long spent = finished - started;
                 if (spent < 0L) {
                     spent = 0L;
                 }
@@ -486,7 +498,8 @@ public final class LpPlayerUi {
                     int clear = SidePerformer.albumFrames(
                             new AudioFormat(options.sampleRate, AudioFormat.DEFAULT_CHANNELS),
                             elapsed,
-                            trip);
+                            trip,
+                            sincePoll);
                     try {
                         performer.changeAlbum(
                                 media,

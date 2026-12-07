@@ -63,15 +63,31 @@ public class SidePerformerTest {
     @Test
     public void albumBoundaryAddsHalfTheRoundTripAndAMargin() {
         long trip = 100_000_000L;
-        double seconds = SidePerformer.albumSeconds(0.08, trip);
+        long since = 40_000_000L;
+        double seconds = SidePerformer.albumSeconds(0.08, trip, since);
         assertEquals(0.08 + 0.05 + SidePerformer.ALBUM_MARGIN_SECONDS, seconds, 1.0e-12);
         AudioFormat format = new AudioFormat(48_000, 2);
-        assertEquals(Math.round(48_000.0 * seconds), SidePerformer.albumFrames(format, 0.08, trip));
-        assertEquals(SidePerformer.ALBUM_MARGIN_SECONDS, SidePerformer.albumSeconds(null, -1L), 1.0e-12);
-        assertEquals(SidePerformer.ALBUM_MARGIN_SECONDS, SidePerformer.albumSeconds(-2.0, 0L), 1.0e-12);
+        assertEquals(Math.round(48_000.0 * seconds), SidePerformer.albumFrames(format, 0.08, trip, since));
+        assertEquals(SidePerformer.ALBUM_MARGIN_SECONDS, SidePerformer.albumSeconds(null, -1L, -1L), 1.0e-12);
+        assertEquals(SidePerformer.ALBUM_MARGIN_SECONDS, SidePerformer.albumSeconds(-2.0, 0L, 0L), 1.0e-12);
         assertThrows(IllegalArgumentException.class, () -> {
-            SidePerformer.albumFrames(null, 0.1, trip);
+            SidePerformer.albumFrames(null, 0.1, trip, since);
         });
+    }
+
+    @Test
+    public void aZeroElapsedUsesTheGapSinceTheLastPoll() {
+        long trip = 80_000_000L;
+        long since = 100_000_000L;
+        double expected = 0.10 + 0.08 + SidePerformer.ALBUM_MARGIN_SECONDS;
+        assertEquals(expected, SidePerformer.albumSeconds(0.0, trip, since), 1.0e-12);
+        assertEquals(expected, SidePerformer.albumSeconds(null, trip, since), 1.0e-12);
+        assertEquals(expected, SidePerformer.albumSeconds(Double.NaN, trip, since), 1.0e-12);
+        assertEquals(DelayLine.DEFAULT_SECONDS, SidePerformer.albumSeconds(null, 2_000_000_000L, 2_000_000_000L), 0.0);
+        AudioFormat format = new AudioFormat(48_000, 2);
+        assertEquals(
+                Math.round(48_000.0 * expected),
+                SidePerformer.albumFrames(format, 0.0, trip, since));
     }
 
     @Test
