@@ -26,6 +26,21 @@ public final class SideProgram {
         latched = false;
     }
 
+    /**
+     * Remembers {@code current} without ending the side.
+     * Used while Play time is still counting, so a track that changed then
+     * does not count as a new change when the countdown reaches zero.
+     */
+    public synchronized void follow(NowPlaying current) {
+        if (current == null) {
+            throw new IllegalArgumentException("current");
+        }
+        if (!current.hasTrack()) {
+            return;
+        }
+        previous = current;
+    }
+
     public synchronized Action decide(boolean needleDown, NowPlaying current, boolean sideExpired) {
         if (current == null) {
             throw new IllegalArgumentException("current");

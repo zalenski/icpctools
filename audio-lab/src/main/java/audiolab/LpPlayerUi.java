@@ -205,6 +205,7 @@ public final class LpPlayerUi {
             String volumeError) {
         NanoClock clock = new SystemNanoClock();
         SideTimer sideTimer = new SideTimer(clock);
+        PlayTime playTime = new PlayTime(clock);
         SideProgram program = new SideProgram();
         SidePerformer performer = new SidePerformer();
         NowPlayingCliControl nowPlaying = new NowPlayingCliControl();
@@ -341,6 +342,27 @@ public final class LpPlayerUi {
                 + escape(restore.original()) + ".</html>");
         hint.setAlignmentX(Component.LEFT_ALIGNMENT);
         panel.add(hint);
+        JLabel playTimeText = new JLabel(PlayTime.text(0));
+        JSlider playTimeSlider = new JSlider(0, PlayTime.MAX_MINUTES, 0);
+        playTimeSlider.setPreferredSize(new Dimension(220, playTimeSlider.getPreferredSize().height));
+        AtomicBoolean playTimeFromClock = new AtomicBoolean(false);
+        playTimeSlider.addChangeListener(event -> {
+            if (playTimeFromClock.get()) {
+                return;
+            }
+            int minutes = playTimeSlider.getValue();
+            playTimeText.setText(PlayTime.text(minutes));
+            if (playTimeSlider.getValueIsAdjusting()) {
+                return;
+            }
+            playTime.setMinutes(minutes);
+        });
+        JPanel playTimeRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        playTimeRow.setAlignmentX(Component.LEFT_ALIGNMENT);
+        playTimeRow.add(new JLabel("Play time"));
+        playTimeRow.add(playTimeSlider);
+        playTimeRow.add(playTimeText);
+        panel.add(playTimeRow);
 
         play.addActionListener(event -> {
             Thread worker = new Thread(() -> {
@@ -476,6 +498,7 @@ public final class LpPlayerUi {
                 }
                 sideTimer.setRunning(playing);
                 boolean expired = sideTimer.expired();
+                boolean holding = playTime.holding();
                 NowPlaying shown = snapshot.playing();
                 Double local = trackClock.seconds(shown, finished);
                 Double live = PlaybackProgress.position(
@@ -493,7 +516,12 @@ public final class LpPlayerUi {
                     now.setText(labelText);
                     roundTrip.setText(timing);
                 });
-                SideProgram.Action action = program.decide(down, shown, expired);
+                SideProgram.Action action = SideProgram.Action.NONE;
+                if (holding) {
+                    program.follow(shown);
+                } else {
+                    action = program.decide(down, shown, expired);
+                }
                 int generation = sideGeneration.get();
                 if (action == SideProgram.Action.CUT) {
                     String label;
@@ -535,7 +563,7 @@ public final class LpPlayerUi {
                         return;
                     }
                 }
-                long target = SideProgram.pollNanos(down, expired, nowPlaying.lastRoundTripNanos());
+                long target = SideProgram.pollNanos(down, expired && !holding, nowPlaying.lastRoundTripNanos());
                 long pause = SideProgram.waitNanos(target, spent);
                 try {
                     Thread.sleep(pause / 1_000_000L, (int) (pause % 1_000_000L));
@@ -555,6 +583,17 @@ public final class LpPlayerUi {
             crestLabel.setText(CrestMeter.text(effects.crest.crestDb()));
         });
         timer.start();
+        javax.swing.Timer playTimeTimer = new javax.swing.Timer(PlayTime.REFRESH_MILLIS, event -> {
+            if (playTimeSlider.getValueIsAdjusting()) {
+                return;
+            }
+            int minutes = playTime.remainingMinutes();
+            playTimeFromClock.set(true);
+            playTimeSlider.setValue(minutes);
+            playTimeFromClock.set(false);
+            playTimeText.setText(PlayTime.text(minutes));
+        });
+        playTimeTimer.start();
         if (volumeError != null) {
             message.setText(volumeError);
         }
@@ -591,6 +630,7 @@ public final class LpPlayerUi {
                 poller.interrupt();
                 volumePoller.interrupt();
                 timer.stop();
+                playTimeTimer.stop();
                 meters.stop();
                 engine.requestStop();
                 try {

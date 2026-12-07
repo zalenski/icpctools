@@ -72,6 +72,24 @@ public class SideProgramTest {
     }
 
     @Test
+    public void aFollowedTrackDoesNotCutUntilTheNextChange() {
+        SideProgram open = new SideProgram();
+        open.decide(true, track("One", "First", 1.0, 100.0), false);
+        open.follow(track("Two", "Second", 0.0, 80.0));
+        assertEquals(SideProgram.Action.NONE, open.decide(true, track("Two", "Second", 1.0, 80.0), false));
+        assertEquals(SideProgram.Action.CUT, open.decide(true, track("Three", "Third", 0.0, 80.0), false));
+
+        SideProgram late = new SideProgram();
+        late.decide(true, track("One", "First", 1.0, 100.0), true);
+        late.follow(track("Two", "First", 0.0, 100.0));
+        assertEquals(SideProgram.Action.NONE, late.decide(true, track("Two", "First", 1.0, 100.0), true));
+        assertEquals(SideProgram.Action.CUT, late.decide(true, track("Three", "First", 0.0, 100.0), true));
+        assertThrows(IllegalArgumentException.class, () -> {
+            late.follow(null);
+        });
+    }
+
+    @Test
     public void anExpiredSidePollsOneRoundTripApart() {
         assertEquals(SideProgram.SLOW_POLL_NANOS, SideProgram.pollNanos(true, false, 80_000_000L));
         assertEquals(SideProgram.SLOW_POLL_NANOS, SideProgram.pollNanos(false, true, 80_000_000L));
