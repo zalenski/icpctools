@@ -24,7 +24,7 @@ import javax.swing.BorderFactory;
 /**
  * Mac listening window. On start it remembers the system output, plays to that device,
  * and switches the system output to BlackHole. Closing the window, or Ctrl-C, restores it.
- * Run with {@code ./gradlew runPlayer} from {@code audio-lab}.
+ * Run with {@code ./gradlew runPlayer} or {@code ant runPlayer} from {@code audio-lab}.
  */
 public final class LpPlayerUi {
     static final int BUFFER_FRAMES = 1024;

@@ -95,6 +95,7 @@ The Mac window is a separate Gradle task. Leave the system output on the speaker
 
 ```bash
 ./gradlew runPlayer
+ant runPlayer
 ```
 
 ```bash
@@ -149,6 +150,8 @@ Apache Ant:
 ant                         # Run tests and create build/ant/audio-lab.jar
 ant run -Dargs="--list"     # List available audio devices
 ant run -Dargs='--seconds 5 --output "MacBook Pro Speakers"'
+ant runPlayer                # Open the LP player window
+ant runPlayer -Dargs="--wait 2"
 ```
 
 `ant test` downloads JUnit on first use. `ant jar` and `ant run` work offline with just the JDK and Ant. To launch the packaged demo, run `java -jar build/ant/audio-lab.jar`.
@@ -174,4 +177,4 @@ The wrapper downloads Gradle 8.12.1 on first use. A JDK that already has Gradle 
    - **Surface noise** (done): `VinylSurfaceNoise`. Filtered hiss, correlated crackle, occasional pops, and an optional 33 1/3 rpm scratch. `--vinyl-noise` in `ListenDemo`.
    - **Wow and flutter** (done): `VinylWowFlutter`. Modulated Hermite delay, wow at 33 1/3 rpm and flutter around 4–10 Hz. `--vinyl-wow` in `ListenDemo`.
    - **Chain bypass** (done): `ProcessorChain.setBypassed`. Enter in `ListenDemo` toggles it. `--vinyl` enables the whole chain.
-   - **Mac player** (done): `LpPlayerUi` via `./gradlew runPlayer`. System output moves to BlackHole for the session and is restored on quit. Needle drop pauses, plays a short thump and crackle, waits, then plays.
+   - **Mac player** (done): `LpPlayerUi` via `./gradlew runPlayer` or `ant runPlayer`. System output moves to BlackHole for the session and is restored on quit. Needle drop pauses, plays a short thump and crackle, waits, then plays.

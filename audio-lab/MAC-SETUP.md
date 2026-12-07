@@ -38,7 +38,7 @@ Music that already plays on the Mac, from Music or a browser, uses the same syst
 
 ## Send the dry signal into BlackHole
 
-The player window does this switch itself. Leave the system output on the speakers, then run `./gradlew runPlayer`. The steps below are for the command-line chain, which does not move the system output.
+The player window does this switch itself. Leave the system output on the speakers, then run `./gradlew runPlayer` or `ant runPlayer`. The steps below are for the command-line chain, which does not move the system output.
 
 For that command-line chain, the system output should be BlackHole alone. You then hear only what Java plays.
 
@@ -89,6 +89,7 @@ From `audio-lab`, after the reboot in Requirements:
 
 ```bash
 ./gradlew runPlayer
+ant runPlayer
 ```
 
 On start the window reads the current system output and uses that device for Java playback. That device must not be BlackHole. It then switches the system output to `BlackHole 2ch`. AirPlay or an app on the Mac plays into BlackHole, the LP chain processes it, and Java writes to the speakers.
@@ -101,7 +102,7 @@ The now-playing line refreshes about once a second. Play/Pause toggles the playe
 
 Closing the window restores the original system output. Ctrl-C does the same, through a shutdown hook. If the process is killed another way, set the output back by hand under System Settings → Sound → Output.
 
-`runPlayer` takes no Gradle arguments. To change the loopback name, the wait, or the sample rate, run the class with `--blackhole NAME`, `--wait SECONDS` (0 to 30), or `--rate R`.
+`./gradlew runPlayer` takes no Gradle arguments. Ant passes them the same way as `ant run`: `ant runPlayer -Dargs="--wait 2"`. The class flags are `--blackhole NAME`, `--wait SECONDS` (0 to 30), and `--rate R`.
 
 ## Microphone permission
 

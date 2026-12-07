@@ -51,6 +51,12 @@
         </java>
     </target>
 
+    <target name="runPlayer" depends="compile" description="Run LpPlayerUi with optional -Dargs">
+        <java classname="audiolab.LpPlayerUi" classpath="${classes}" fork="true" failonerror="true">
+            <arg line="${args}"/>
+        </java>
+    </target>
+
     <target name="clean" description="Remove Ant build output">
         <delete dir="${build.dir}"/>
     </target>
