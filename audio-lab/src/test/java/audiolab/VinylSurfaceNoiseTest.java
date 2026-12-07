@@ -50,6 +50,64 @@ public class VinylSurfaceNoiseTest {
     }
 
     @Test
+    public void scratchOnlyPlaysAndEachDisabledPartIsSilent() {
+        VinylSurfaceNoise scratchOnly = noise(3L, 0.02, 0.2, 40.0, true);
+        scratchOnly.setHissEnabled(false);
+        scratchOnly.setCrackleEnabled(false);
+        float[] ticks = render(scratchOnly, SAMPLE_RATE * 2, 256);
+        assertTrue(peak(ticks) > 0.2f);
+
+        VinylSurfaceNoise hiss = noise(3L, 0.02, 0.0, 0.0, false);
+        hiss.setCrackleEnabled(false);
+        assertTrue(peak(render(hiss, SAMPLE_RATE / 2, 256)) > 0.001f);
+        hiss.setHissEnabled(false);
+        assertSilence(render(hiss, 2048, 256));
+
+        VinylSurfaceNoise crackle = noise(9L, 0.0, 0.25, 30.0, false);
+        crackle.setHissEnabled(false);
+        assertTrue(peak(render(crackle, SAMPLE_RATE, 256)) > 0.05f);
+        crackle.setCrackleEnabled(false);
+        assertSilence(render(crackle, SAMPLE_RATE, 256));
+
+        VinylSurfaceNoise noScratch = noise(9L, 0.0, 0.0, 0.0, false);
+        noScratch.setHissEnabled(false);
+        noScratch.setCrackleEnabled(false);
+        assertSilence(render(noScratch, SAMPLE_RATE * 2, 256));
+        float[] tone = new float[] {0.25f, -0.5f, 0.125f, -0.75f};
+        float[] kept = tone.clone();
+        noScratch.process(tone, 2);
+        for (int i = 0; i < tone.length; i++) {
+            assertEquals(kept[i], tone[i], 0.0f);
+        }
+    }
+
+    @Test
+    public void partDbScalesThatPartOnly() {
+        VinylSurfaceNoise plain = noise(4L, 0.02, 0.0, 0.0, false);
+        VinylSurfaceNoise louder = noise(4L, 0.02, 0.0, 0.0, false);
+        plain.setCrackleEnabled(false);
+        louder.setCrackleEnabled(false);
+        louder.setHissDb(12.0);
+        assertEquals(12.0, louder.hissDb(), 0.0);
+        float[] dry = new float[] {0.2f, -0.1f, 0.0f, 0.05f};
+        float[] base = dry.clone();
+        float[] boosted = dry.clone();
+        plain.process(base, 2);
+        louder.process(boosted, 2);
+        double gain = VinylSurfaceNoise.dbToGain(12.0);
+        for (int i = 0; i < dry.length; i++) {
+            double added = base[i] - dry[i];
+            assertEquals(dry[i] + (added * gain), boosted[i], 1.0e-5);
+        }
+        assertThrows(IllegalArgumentException.class, () -> {
+            plain.setCrackleDb(20.0);
+        });
+        assertThrows(IllegalArgumentException.class, () -> {
+            plain.setScratchDb(-30.0);
+        });
+    }
+
+    @Test
     public void bypassIsBitExact() {
         VinylSurfaceNoise effect = noise(99L, 0.02, 0.2, 30.0, false);
         effect.setBypassed(true);
@@ -266,6 +324,23 @@ public class VinylSurfaceNoiseTest {
             frame += frames;
         }
         return clicks;
+    }
+
+    private static float peak(float[] samples) {
+        float peak = 0.0f;
+        for (int i = 0; i < samples.length; i++) {
+            float abs = Math.abs(samples[i]);
+            if (abs > peak) {
+                peak = abs;
+            }
+        }
+        return peak;
+    }
+
+    private static void assertSilence(float[] samples) {
+        for (int i = 0; i < samples.length; i++) {
+            assertEquals(0.0f, samples[i], 0.0f);
+        }
     }
 
     private static float[] render(VinylSurfaceNoise effect, int frames, int blockFrames) {

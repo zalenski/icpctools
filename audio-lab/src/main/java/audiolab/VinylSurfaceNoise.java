@@ -8,8 +8,13 @@ package audiolab;
  * {@link #setRpm(double)} changes that period. 45 rpm is {@code 60/45} s, about {@code 1.33} s.
  * The generator is the same 48-bit LCG as {@link NoiseSource}, so a seed repeats exactly.
  * {@link #setHissLevel(double)}, {@link #setCrackleLevel(double)}, {@link #setCrackleRate(double)},
- * {@link #setScratch(boolean)}, {@link #setRpm(double)}, and {@link #setOutputDb(double)} are safe to call
- * while {@link #process(float[], int)} runs. {@code 0} dB is the built-in hiss, crackle, and scratch level.
+ * {@link #setHissEnabled(boolean)}, {@link #setCrackleEnabled(boolean)}, {@link #setScratch(boolean)},
+ * {@link #setHissDb(double)}, {@link #setCrackleDb(double)}, {@link #setScratchDb(double)},
+ * {@link #setRpm(double)}, and {@link #setOutputDb(double)} are safe to call
+ * while {@link #process(float[], int)} runs.
+ * Each part has its own enable and a dB trim. {@code 0} dB is today's level for that part.
+ * {@link #setOutputDb(double)} is a master trim on top of those. The processor is bypassed when
+ * {@link #setBypassed(boolean)} is set, and also when hiss, crackle, and scratch are all off.
  * Bypass copies the next block through unchanged and does not advance the generator.
  * {@code process} does not allocate.
  */
@@ -46,6 +51,9 @@ public final class VinylSurfaceNoise implements Processor {
     private final SmoothedParameter hissLevel;
     private final SmoothedParameter crackleLevel;
     private final SmoothedParameter crackleRate;
+    private final SmoothedParameter hissGain;
+    private final SmoothedParameter crackleGain;
+    private final SmoothedParameter scratchGain;
     private final SmoothedParameter outputGain;
     private final Biquad sharedHiss;
     private final Biquad[] channelHiss;
@@ -58,8 +66,13 @@ public final class VinylSurfaceNoise implements Processor {
     private double sharedEnv;
     private double scratchEnv;
     private long scratchCountdown;
+    private volatile boolean hissEnabled = true;
+    private volatile boolean crackleEnabled = true;
     private volatile boolean scratch;
     private volatile boolean bypassed;
+    private volatile double hissDb;
+    private volatile double crackleDb;
+    private volatile double scratchDb;
     private volatile double outputDb;
 
     public VinylSurfaceNoise(AudioFormat format) {
@@ -89,6 +102,9 @@ public final class VinylSurfaceNoise implements Processor {
         this.hissLevel = new SmoothedParameter(hiss, sampleRate, smoothingSeconds);
         this.crackleLevel = new SmoothedParameter(crackle, sampleRate, smoothingSeconds);
         this.crackleRate = new SmoothedParameter(cracklePerSecond, sampleRate, smoothingSeconds);
+        this.hissGain = new SmoothedParameter(1.0, sampleRate, smoothingSeconds);
+        this.crackleGain = new SmoothedParameter(1.0, sampleRate, smoothingSeconds);
+        this.scratchGain = new SmoothedParameter(1.0, sampleRate, smoothingSeconds);
         this.outputGain = new SmoothedParameter(1.0, sampleRate, smoothingSeconds);
         this.state = (seed ^ LCG_MULTIPLIER) & LCG_MASK;
         this.sharedHiss = new Biquad();
@@ -127,12 +143,61 @@ public final class VinylSurfaceNoise implements Processor {
         crackleRate.setTarget(cracklePerSecond);
     }
 
+    public void setHissEnabled(boolean enabled) {
+        this.hissEnabled = enabled;
+    }
+
+    public void setCrackleEnabled(boolean enabled) {
+        this.crackleEnabled = enabled;
+    }
+
     public void setScratch(boolean scratch) {
         this.scratch = scratch;
     }
 
+    public boolean hissEnabled() {
+        return hissEnabled;
+    }
+
+    public boolean crackleEnabled() {
+        return crackleEnabled;
+    }
+
+    /** Trim for the hiss only. {@code 0} dB keeps {@link #hissLevel()}. */
+    public void setHissDb(double db) {
+        checkDb(db);
+        hissDb = db;
+        hissGain.setTarget(dbToGain(db));
+    }
+
+    /** Trim for crackle and pops only. {@code 0} dB keeps {@link #crackleLevel()}. */
+    public void setCrackleDb(double db) {
+        checkDb(db);
+        crackleDb = db;
+        crackleGain.setTarget(dbToGain(db));
+    }
+
+    /** Trim for the once-per-revolution tick only. {@code 0} dB keeps today's scratch level. */
+    public void setScratchDb(double db) {
+        checkDb(db);
+        scratchDb = db;
+        scratchGain.setTarget(dbToGain(db));
+    }
+
+    public double hissDb() {
+        return hissDb;
+    }
+
+    public double crackleDb() {
+        return crackleDb;
+    }
+
+    public double scratchDb() {
+        return scratchDb;
+    }
+
     /**
-     * Level of the added hiss, crackle, and scratch, in dB. {@code 0} keeps today's level.
+     * Master level of the added hiss, crackle, and scratch, in dB. {@code 0} keeps today's level.
      */
     public void setOutputDb(double db) {
         checkDb(db);
@@ -221,18 +286,33 @@ public final class VinylSurfaceNoise implements Processor {
         if (samples > buffer.length) {
             throw new IllegalArgumentException("frames do not fit in the buffer");
         }
-        if (frames == 0 || bypassed) {
+        boolean hissOn = hissEnabled;
+        boolean crackleOn = crackleEnabled;
+        boolean scratchOn = scratch;
+        if (frames == 0 || bypassed || (!hissOn && !crackleOn && !scratchOn)) {
             return;
         }
         double hissNow = hissLevel.skip(frames);
         double crackleNow = crackleLevel.skip(frames);
         double rateNow = crackleRate.skip(frames);
+        double hissG = hissGain.skip(frames);
+        double crackleG = crackleGain.skip(frames);
+        double scratchG = scratchGain.skip(frames);
         double gainNow = outputGain.skip(frames);
+        if (!hissOn) {
+            hissG = 0.0;
+        }
+        if (!crackleOn) {
+            crackleG = 0.0;
+        }
+        if (!scratchOn) {
+            scratchG = 0.0;
+        }
         double probability = rateNow / format.sampleRate();
         if (probability > 1.0) {
             probability = 1.0;
         }
-        boolean scratchNow = scratch;
+        boolean scratchNow = scratchOn;
         long period = scratchPeriod;
         if (scratchCountdown > period) {
             scratchCountdown = period;
@@ -280,8 +360,10 @@ public final class VinylSurfaceNoise implements Processor {
                 if (channelEnv[channel] > -FLUSH && channelEnv[channel] < FLUSH) {
                     channelEnv[channel] = 0.0;
                 }
-                double hiss = hissNow * ((HISS_SHARED * shared) + (HISS_DECOR * indep));
-                double added = (hiss + sharedEnv + channelEnv[channel] + scratchEnv) * gainNow;
+                double hiss = hissNow * ((HISS_SHARED * shared) + (HISS_DECOR * indep)) * hissG;
+                double crackle = (sharedEnv + channelEnv[channel]) * crackleG;
+                double tick = scratchEnv * scratchG;
+                double added = (hiss + crackle + tick) * gainNow;
                 buffer[index] = (float) (buffer[index] + added);
                 index++;
             }
