@@ -17,7 +17,11 @@ final class JavaSoundLines {
             throws LineUnavailableException {
         javax.sound.sampled.AudioFormat lineFormat = JavaSoundFormats.toLineFormat(format, encoding);
         int bufferBytes = JavaSoundFormats.bufferBytes(format, encoding, bufferFrames);
-        Mixer.Info mixer = MixerSelector.find(AudioSystem.getMixerInfo(), mixerName);
+        Mixer.Info mixer = MixerSelector.find(
+                AudioSystem.getMixerInfo(),
+                mixerName,
+                MixerSelector.Direction.PLAYBACK,
+                MixerSelector.javaSound());
         SourceDataLine line;
         if (mixer == null) {
             line = AudioSystem.getSourceDataLine(lineFormat);
@@ -40,7 +44,11 @@ final class JavaSoundLines {
             throws LineUnavailableException {
         javax.sound.sampled.AudioFormat lineFormat = JavaSoundFormats.toLineFormat(format, encoding);
         int bufferBytes = JavaSoundFormats.bufferBytes(format, encoding, bufferFrames);
-        Mixer.Info mixer = MixerSelector.find(AudioSystem.getMixerInfo(), mixerName);
+        Mixer.Info mixer = MixerSelector.find(
+                AudioSystem.getMixerInfo(),
+                mixerName,
+                MixerSelector.Direction.CAPTURE,
+                MixerSelector.javaSound());
         TargetDataLine line;
         if (mixer == null) {
             line = AudioSystem.getTargetDataLine(lineFormat);

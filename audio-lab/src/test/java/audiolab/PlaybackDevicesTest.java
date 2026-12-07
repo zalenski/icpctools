@@ -27,6 +27,18 @@ public class PlaybackDevicesTest {
                     }
                     return 2;
                 });
+        Mixer.Info airPodsOut = mixer("Mattias – AirPods");
+        Mixer.Info airPodsMic = mixer("Mattias – AirPods");
+        Mixer.Info airPodsOutAgain = mixer("Mattias – AirPods");
+        List<String> airPods = PlaybackDevices.playbackNames(
+                new Mixer.Info[] {airPodsMic, airPodsOut, airPodsOutAgain},
+                info -> {
+                    if (info == airPodsMic) {
+                        return 0;
+                    }
+                    return 1;
+                });
+        assertEquals(List.of("Mattias – AirPods"), airPods);
         assertEquals(List.of("MacBook Pro Speakers", "USB Audio"), names);
     }
 
@@ -36,6 +48,7 @@ public class PlaybackDevicesTest {
         assertEquals("MacBook Pro Speakers", PlaybackDevices.choose("MacBook Pro Speakers", playback));
         assertEquals("MacBook Pro Speakers", PlaybackDevices.choose("  macbook pro speakers  ", playback));
         assertEquals("USB Audio", PlaybackDevices.choose("USB", List.of("USB Audio")));
+        assertEquals("Mattias – AirPods", PlaybackDevices.choose("Mattias – AirPods", List.of("Mattias – AirPods", "Mattias – AirPods")));
     }
 
     @Test

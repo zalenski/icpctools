@@ -11,7 +11,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import javax.sound.sampled.AudioSystem;
-import javax.sound.sampled.Mixer;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
@@ -98,10 +97,7 @@ public final class LpPlayerUi {
     static void start(Options options) {
         SystemAudioDevices devices = new SystemAudioDevices();
         String original = PlaybackDevices.requireSpeakers(devices.currentOutput());
-        List<String> playback = PlaybackDevices.playbackNames(AudioSystem.getMixerInfo(), mixer -> {
-            Mixer opened = AudioSystem.getMixer(mixer);
-            return opened.getSourceLineInfo().length;
-        });
+        List<String> playback = PlaybackDevices.playbackNames(AudioSystem.getMixerInfo(), MixerSelector::playbackLineCount);
         if (playback.isEmpty()) {
             throw new IllegalStateException("no playback device other than BlackHole");
         }

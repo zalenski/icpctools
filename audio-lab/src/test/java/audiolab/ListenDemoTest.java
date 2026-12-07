@@ -219,11 +219,17 @@ public class ListenDemoTest {
         javax.sound.sampled.Mixer.Info speakers = mixer("MacBook Pro Speakers");
         javax.sound.sampled.Mixer.Info[] mixers = new javax.sound.sampled.Mixer.Info[] {speakers, blackHole};
         assertThrows(IllegalArgumentException.class, () -> {
-            ListenDemo.checkResolved("BlackHole", "2ch", mixers);
+            ListenDemo.checkResolved("BlackHole", "2ch", mixers, (info, direction) -> {
+                return true;
+            });
         });
-        ListenDemo.checkResolved("BlackHole 2ch", "MacBook Pro Speakers", mixers);
+        ListenDemo.checkResolved("BlackHole 2ch", "MacBook Pro Speakers", mixers, (info, direction) -> {
+            return true;
+        });
         assertThrows(IllegalArgumentException.class, () -> {
-            ListenDemo.checkResolved(null, "2ch", mixers);
+            ListenDemo.checkResolved(null, "2ch", mixers, (info, direction) -> {
+                return true;
+            });
         });
     }
 

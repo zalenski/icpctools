@@ -54,6 +54,9 @@ public final class PlaybackDevices {
             if (lines.playbackLineCount(mixer) <= 0) {
                 continue;
             }
+            if (names.contains(mixer.getName())) {
+                continue;
+            }
             names.add(mixer.getName());
         }
         return List.copyOf(names);
@@ -61,7 +64,7 @@ public final class PlaybackDevices {
 
     /**
      * Picks the Java playback device for the current system output.
-     * An exact name wins. Otherwise one case-insensitive substring match is used.
+     * An exact name wins. A repeated exact name uses the first. Otherwise one case-insensitive substring match is used.
      */
     public static String choose(String systemOutput, List<String> playback) {
         String wanted = requireSpeakers(systemOutput);
@@ -77,10 +80,9 @@ public final class PlaybackDevices {
                 continue;
             }
             if (name.equalsIgnoreCase(wanted)) {
-                if (exact != null) {
-                    throw new IllegalArgumentException("more than one playback device named " + wanted);
+                if (exact == null) {
+                    exact = name;
                 }
-                exact = name;
             } else if (contains(name, wanted) || contains(wanted, name)) {
                 partial = name;
                 partialCount++;

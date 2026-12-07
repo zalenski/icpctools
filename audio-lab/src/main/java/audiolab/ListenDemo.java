@@ -428,12 +428,15 @@ public final class ListenDemo {
     /**
      * Same rules after substring matching. A short name can still land on BlackHole.
      */
-    static void checkResolved(String inputName, String outputName, Mixer.Info[] mixers) {
+    static void checkResolved(String inputName, String outputName, Mixer.Info[] mixers, MixerSelector.LineSupport support) {
         if (mixers == null) {
             throw new IllegalArgumentException("mixers");
         }
-        Mixer.Info in = MixerSelector.find(mixers, inputName);
-        Mixer.Info out = MixerSelector.find(mixers, outputName);
+        if (support == null) {
+            throw new IllegalArgumentException("direction");
+        }
+        Mixer.Info in = MixerSelector.find(mixers, inputName, MixerSelector.Direction.CAPTURE, support);
+        Mixer.Info out = MixerSelector.find(mixers, outputName, MixerSelector.Direction.PLAYBACK, support);
         if (out != null && isBlackHole(out.getName())) {
             throw new IllegalArgumentException("output must not be BlackHole");
         }
@@ -467,7 +470,7 @@ public final class ListenDemo {
         if (options.outputName == null && blackHolePresent(mixers)) {
             System.err.println("BlackHole is installed. Pass --output with the speakers so playback does not follow a BlackHole system output.");
         }
-        checkResolved(options.inputName, options.outputName, mixers);
+        checkResolved(options.inputName, options.outputName, mixers, MixerSelector.javaSound());
     }
 
     private static boolean blackHolePresent(Mixer.Info[] mixers) {
