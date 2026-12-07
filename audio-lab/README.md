@@ -2,7 +2,7 @@
 
 A separate experimental audio project that lives in this repository temporarily. It has standalone Ant and Gradle builds. Keep it separate from the root `build.xml`.
 
-The long-term target is a Raspberry Pi that receives AirPlay (Shairport Sync), runs Java DSP, and sends the stream to Bluetooth speakers, plus an LP/vinyl emulator. Audio is real-time. This project does not read or write WAV files. The Pi setup is in [PI-SETUP.md](PI-SETUP.md). The Mac loopback setup, iPhone or local audio through BlackHole into the LP chain, is in [MAC-SETUP.md](MAC-SETUP.md). That page lists the three Homebrew installs (`blackhole-2ch`, `switchaudio-osx`, `nowplaying-cli`) and JDK 17. macOS must be rebooted after installing BlackHole before the device appears.
+The long-term target is a Raspberry Pi that receives AirPlay (Shairport Sync), runs Java DSP, and sends the stream to Bluetooth speakers, plus an LP/vinyl emulator. Audio is real-time. This project does not read or write WAV files. The Pi setup is in [PI-SETUP.md](PI-SETUP.md). The Mac loopback setup, iPhone or local audio through BlackHole into the LP chain, is in [MAC-SETUP.md](MAC-SETUP.md). A plan for changing speed without changing pitch is in [TIME-STRETCH.md](TIME-STRETCH.md). It is not implemented. That page lists the three Homebrew installs (`blackhole-2ch`, `switchaudio-osx`, `nowplaying-cli`) and JDK 17. macOS must be rebooted after installing BlackHole before the device appears.
 
 I/O and effects meet only at float blocks, so a Java Sound line and a pipe or subprocess can be swapped without rewriting the chain.
 
@@ -183,3 +183,4 @@ The wrapper downloads Gradle 8.12.1 on first use. A JDK that already has Gradle 
    - **Wow and flutter** (done): `VinylWowFlutter`. Modulated Hermite delay, wow at 33 1/3 rpm and flutter around 4–10 Hz. `--vinyl-wow` in `ListenDemo`.
    - **Chain bypass** (done): `ProcessorChain.setBypassed`. Enter in `ListenDemo` toggles it. `--vinyl` enables the whole chain.
    - **Mac player** (done): `LpPlayerUi` via `./gradlew runPlayer` or `ant runPlayer`. System output moves to BlackHole for the session and is restored on quit. The chain is silent until the needle drops, and silent again when it is lifted. A side runs for 20 minutes (4.5 with Single (45), which also sets 45 rpm). The window lifts the needle at the end of the side, or immediately when the album changes. Needle drop pauses, plays a short thump and crackle, waits, then plays.
+5. **Time stretch** (plan only): change speed, keep pitch, keep attacks. See [TIME-STRETCH.md](TIME-STRETCH.md).
