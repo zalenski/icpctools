@@ -42,6 +42,9 @@ public final class SideProgram {
         if (!needleDown || latched) {
             return Action.NONE;
         }
+        if (!current.hasTrack()) {
+            return Action.NONE;
+        }
         if (trackChanged(previous, current)) {
             boolean cut = differentAlbum(previous, current) || sideExpired;
             previous = current;

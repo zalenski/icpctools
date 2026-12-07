@@ -115,6 +115,32 @@ public class MediaControlTest {
     }
 
     @Test
+    public void snapshotReadsPlaybackRateAndSeekGoesToZero() {
+        ScriptedCommands commands = new ScriptedCommands();
+        commands.respond(
+                List.of("nowplaying-cli", "get", "title", "artist", "album", "elapsedTime", "duration", "playbackRate"),
+                0,
+                "Song\nArtist\nAlbum\n12.5\n20\n1\n");
+        commands.respond(List.of("nowplaying-cli", "seek", "0"), 0, "");
+        NowPlayingCliControl nowPlaying = new NowPlayingCliControl(commands);
+        PlaybackSnapshot snapshot = nowPlaying.snapshot();
+        assertEquals("Song", snapshot.playing().title());
+        assertEquals("Album", snapshot.playing().album());
+        assertEquals(12.5, snapshot.playing().positionSeconds(), 0.0);
+        assertEquals(20.0, snapshot.playing().durationSeconds(), 0.0);
+        assertEquals(1.0, snapshot.playbackRate(), 0.0);
+        nowPlaying.seek(0.0);
+        assertEquals(2, commands.calls().size());
+
+        PlaybackSnapshot paused = PlaybackSnapshot.parse("Song\nArtist\nAlbum\n1\n2\n0\n");
+        assertEquals(0.0, paused.playbackRate(), 0.0);
+        assertNull(PlaybackSnapshot.parse("Song\nArtist\nAlbum\n1\n2\n").playbackRate());
+        assertThrows(IllegalArgumentException.class, () -> {
+            nowPlaying.seek(-1.0);
+        });
+    }
+
+    @Test
     public void transportFailureNamesTheTool() {
         ScriptedCommands commands = new ScriptedCommands();
         commands.missing("nowplaying-cli");

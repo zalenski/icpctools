@@ -61,6 +61,16 @@ public class SideProgramTest {
     }
 
     @Test
+    public void anEmptyReadDoesNotForgetTheAlbum() {
+        SideProgram program = new SideProgram();
+        program.decide(true, track("One", "First", 1.0, 100.0), false, 90.0);
+        assertEquals(SideProgram.Action.NONE, program.decide(true, NowPlaying.none(), false, null));
+        assertEquals(
+                SideProgram.Action.CUT,
+                program.decide(true, track("Two", "Second", 0.1, 80.0), false, 70.0));
+    }
+
+    @Test
     public void pollSpeedsUpInTheLastSecond() {
         assertEquals(SideProgram.SLOW_POLL_NANOS, SideProgram.pollNanos(true, 1.1));
         assertEquals(SideProgram.FAST_POLL_NANOS, SideProgram.pollNanos(true, 1.0));

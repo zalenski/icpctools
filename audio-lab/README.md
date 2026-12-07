@@ -91,7 +91,7 @@ JDK 17 or newer. From `audio-lab`:
 
 `./gradlew run` plays 440 Hz at amplitude 0.2 for 3 seconds on the default output. `--list` prints mixer names with `playback` and `capture` counts; pass one of those names to `--output` or `--input-name`. Quote a name that contains spaces, and prefer the `=` form so the whole name stays one argument.
 
-The Mac window is a separate task. Leave the system output on the speakers. The window remembers that device, switches the system output to BlackHole 2ch, and restores it when the window closes or on Ctrl-C. It stays silent until Needle drop, and Lift needle silences it again. Checkboxes choose the vinyl effects, which start with the needle. Bypass, play/pause, and now playing are in the window. The setup and the Homebrew installs are in [MAC-SETUP.md](MAC-SETUP.md).
+The Mac window is a separate task. Leave the system output on the speakers. The window remembers that device, switches the system output to BlackHole 2ch, and restores it when the window closes or on Ctrl-C. It stays silent until Needle drop, and Lift needle silences it again. A side ends after about 20 minutes, or 4.5 minutes with Single (45), which also switches the scratch to 45 rpm. The chain delays the speakers by 0.3 seconds. Checkboxes choose the vinyl effects, which start with the needle. Bypass, play/pause, and now playing are in the window. The setup and the Homebrew installs are in [MAC-SETUP.md](MAC-SETUP.md).
 
 ```bash
 ./gradlew runPlayer
@@ -177,4 +177,4 @@ The wrapper downloads Gradle 8.12.1 on first use. A JDK that already has Gradle 
    - **Surface noise** (done): `VinylSurfaceNoise`. Filtered hiss, correlated crackle, occasional pops, and an optional once-per-revolution scratch. The default is 33 1/3 rpm (1.8 s). `setRpm` selects 45 rpm (1.33 s) or another speed. `--vinyl-noise` in `ListenDemo`.
    - **Wow and flutter** (done): `VinylWowFlutter`. Modulated Hermite delay, wow at 33 1/3 rpm and flutter around 4–10 Hz. `--vinyl-wow` in `ListenDemo`.
    - **Chain bypass** (done): `ProcessorChain.setBypassed`. Enter in `ListenDemo` toggles it. `--vinyl` enables the whole chain.
-   - **Mac player** (done): `LpPlayerUi` via `./gradlew runPlayer` or `ant runPlayer`. System output moves to BlackHole for the session and is restored on quit. The chain is silent until the needle drops, and silent again when it is lifted. Needle drop pauses, plays a short thump and crackle, waits, then plays.
+   - **Mac player** (done): `LpPlayerUi` via `./gradlew runPlayer` or `ant runPlayer`. System output moves to BlackHole for the session and is restored on quit. The chain is silent until the needle drops, and silent again when it is lifted. A side runs for 20 minutes (4.5 with Single (45), which also sets 45 rpm). The window lifts the needle at the end of the side, or immediately when the album changes. Needle drop pauses, plays a short thump and crackle, waits, then plays.

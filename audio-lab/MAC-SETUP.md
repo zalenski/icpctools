@@ -98,7 +98,11 @@ The dropdown lists Java Sound playback devices except BlackHole. Picking one swi
 
 Each vinyl effect has a checkbox. They start on, except Scratch. Bypass turns the whole chain off and on again.
 
-The window stays silent until the needle is dropped: no music and no vinyl noise, the way a turntable is quiet with the needle up. Needle drop lowers it, pauses the player, plays a short thump and crackle through the chain, waits (the spinner, default 1.5 seconds) while the chain's surface noise continues, then plays. Lift needle silences the output again. The now-playing line refreshes about once a second. Play/Pause toggles the player. The first capture still needs the Microphone permission below, because BlackHole is an input.
+The window stays silent until the needle is dropped: no music and no vinyl noise, the way a turntable is quiet with the needle up. Needle drop lowers it, pauses the player, plays a short thump and crackle through the chain, waits (the spinner, default 1.5 seconds) while the chain's surface noise continues, then plays. Lift needle silences the output again. Play/Pause toggles the player.
+
+A side is 20 minutes, about one side of a 12-inch LP. Single (45) shortens that to 4.5 minutes and sets the platter to 45 rpm, so the scratch comes around every 1.33 seconds instead of 1.8. When the side time has passed, the window pauses about half a second before the track ends, waits, and lifts the needle. If the album changes, it silences immediately, pauses, and seeks the new track back to the start when `nowplaying-cli` can. The chain delays the speakers by 0.3 seconds so that cut lands before the new audio is heard. The now-playing line comes from `nowplaying-cli`. It polls about once a second, and about every 50 ms during the last second of a track.
+
+The first capture still needs the Microphone permission below, because BlackHole is an input.
 
 Closing the window restores the original system output. Ctrl-C does the same, through a shutdown hook. If the process is killed another way, set the output back by hand under System Settings → Sound → Output.
 

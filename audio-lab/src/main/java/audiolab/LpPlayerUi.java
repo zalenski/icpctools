@@ -7,6 +7,7 @@ import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import javax.sound.sampled.AudioSystem;
@@ -168,6 +169,12 @@ public final class LpPlayerUi {
             String selected,
             OutputRestore restore,
             Thread audio) {
+        NanoClock clock = new SystemNanoClock();
+        SideTimer sideTimer = new SideTimer(clock);
+        SideProgram program = new SideProgram();
+        SidePerformer performer = new SidePerformer();
+        NowPlayingCliControl nowPlaying = new NowPlayingCliControl();
+        AtomicInteger sideGeneration = new AtomicInteger();
         JFrame frame = new JFrame("LP Player");
         frame.setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
         JPanel panel = new JPanel();
@@ -188,6 +195,10 @@ public final class LpPlayerUi {
                 Double.valueOf(0.0),
                 Double.valueOf(NeedleDropSequence.MAX_WAIT_SECONDS),
                 Double.valueOf(0.1)));
+        AtomicReference<Double> needleWait = new AtomicReference<>(Double.valueOf(options.waitSeconds));
+        wait.addChangeListener(event -> {
+            needleWait.set(((Number) wait.getValue()).doubleValue());
+        });
         transport.add(play);
         transport.add(needle);
         transport.add(lift);
@@ -208,6 +219,17 @@ public final class LpPlayerUi {
             effects.noise.setScratch(scratch.isSelected());
         });
         panel.add(scratch);
+        JCheckBox single = checkBox("Single (45)", false);
+        single.addActionListener(event -> {
+            if (single.isSelected()) {
+                sideTimer.setSideSeconds(SideTimer.SINGLE_SIDE_SECONDS);
+                effects.noise.setRpm(VinylSurfaceNoise.RPM_45);
+            } else {
+                sideTimer.setSideSeconds(SideTimer.LP_SIDE_SECONDS);
+                effects.noise.setRpm(VinylSurfaceNoise.RPM_33);
+            }
+        });
+        panel.add(single);
         panel.add(effectBox("Wow and flutter", true, effects.wow::setBypassed));
 
         JLabel outputLabel = new JLabel("Playback device");
@@ -245,6 +267,17 @@ public final class LpPlayerUi {
         });
         AtomicBoolean dropCancelled = new AtomicBoolean(false);
         AtomicReference<Thread> dropThread = new AtomicReference<>();
+        Runnable raise = () -> {
+            synchronized (effects.gate) {
+                dropCancelled.set(true);
+                effects.gate.setDown(false);
+            }
+            effects.delay.flush();
+            Thread running = dropThread.get();
+            if (running != null) {
+                running.interrupt();
+            }
+        };
         needle.addActionListener(event -> {
             double seconds = ((Number) wait.getValue()).doubleValue();
             synchronized (effects.gate) {
@@ -258,6 +291,9 @@ public final class LpPlayerUi {
                             if (dropCancelled.get()) {
                                 return;
                             }
+                            sideTimer.reset();
+                            program.reset();
+                            sideGeneration.incrementAndGet();
                             effects.gate.setDown(true);
                             engine.armNeedle();
                         }
@@ -282,14 +318,7 @@ public final class LpPlayerUi {
             worker.start();
         });
         lift.addActionListener(event -> {
-            synchronized (effects.gate) {
-                dropCancelled.set(true);
-                effects.gate.setDown(false);
-            }
-            Thread running = dropThread.get();
-            if (running != null) {
-                running.interrupt();
-            }
+            raise.run();
             Thread worker = new Thread(() -> {
                 try {
                     media.pause();
@@ -324,18 +353,63 @@ public final class LpPlayerUi {
 
         Thread poller = new Thread(() -> {
             while (!Thread.currentThread().isInterrupted()) {
-                NowPlaying playing;
+                PlaybackSnapshot snapshot;
                 try {
-                    playing = media.nowPlaying();
+                    snapshot = nowPlaying.snapshot();
                 } catch (RuntimeException ex) {
-                    playing = NowPlaying.none();
+                    snapshot = PlaybackSnapshot.none();
                 }
-                NowPlaying shown = playing;
+                boolean down = effects.gate.down();
+                boolean playing;
+                if (snapshot.playbackRate() != null) {
+                    playing = down && snapshot.playbackRate() > 0.0;
+                } else {
+                    playing = down;
+                }
+                sideTimer.setRunning(playing);
+                long observed = clock.nanoTime();
+                Double remaining = TrackPrediction.remainingSeconds(
+                        snapshot.playing(),
+                        snapshot.playbackRate(),
+                        observed,
+                        observed);
+                NowPlaying shown = snapshot.playing();
                 SwingUtilities.invokeLater(() -> {
                     now.setText(shown.text());
                 });
+                SideProgram.Action action = program.decide(down, shown, sideTimer.expired(), remaining);
+                int generation = sideGeneration.get();
+                if (action == SideProgram.Action.END_SIDE) {
+                    SwingUtilities.invokeLater(() -> {
+                        message.setText("Side ended");
+                    });
+                    try {
+                        performer.endSide(media, new SystemClock(), needleWait.get().doubleValue(), () -> {
+                            if (sideGeneration.get() == generation) {
+                                raise.run();
+                            }
+                        });
+                    } catch (InterruptedException ex) {
+                        Thread.currentThread().interrupt();
+                        return;
+                    }
+                } else if (action == SideProgram.Action.CUT) {
+                    SwingUtilities.invokeLater(() -> {
+                        message.setText("Album changed");
+                    });
+                    performer.cut(media, nowPlaying, () -> {
+                        if (sideGeneration.get() == generation) {
+                            raise.run();
+                        }
+                    }, () -> {
+                        if (sideGeneration.get() == generation) {
+                            raise.run();
+                        }
+                    });
+                }
+                long pause = SideProgram.pollNanos(down, remaining);
                 try {
-                    Thread.sleep(1_000L);
+                    Thread.sleep(pause / 1_000_000L, (int) (pause % 1_000_000L));
                 } catch (InterruptedException ex) {
                     return;
                 }
@@ -399,8 +473,9 @@ public final class LpPlayerUi {
         VinylSurfaceNoise noise = new VinylSurfaceNoise(format);
         VinylWowFlutter wow = new VinylWowFlutter(format);
         ProcessorChain chain = new ProcessorChain(eq, bass, saturation, noise, wow);
-        NeedleGate gate = new NeedleGate(format, chain);
-        return new Effects(eq, bass, saturation, noise, wow, chain, gate);
+        DelayLine delay = new DelayLine(format);
+        NeedleGate gate = new NeedleGate(format, new ProcessorChain(chain, delay));
+        return new Effects(eq, bass, saturation, noise, wow, chain, gate, delay);
     }
 
     private static String escape(String text) {
@@ -478,6 +553,7 @@ public final class LpPlayerUi {
         final VinylWowFlutter wow;
         final ProcessorChain chain;
         final NeedleGate gate;
+        final DelayLine delay;
 
         private Effects(
                 VinylFrequencyResponse eq,
@@ -486,7 +562,8 @@ public final class LpPlayerUi {
                 VinylSurfaceNoise noise,
                 VinylWowFlutter wow,
                 ProcessorChain chain,
-                NeedleGate gate) {
+                NeedleGate gate,
+                DelayLine delay) {
             this.eq = eq;
             this.bass = bass;
             this.sat = sat;
@@ -494,6 +571,7 @@ public final class LpPlayerUi {
             this.wow = wow;
             this.chain = chain;
             this.gate = gate;
+            this.delay = delay;
         }
     }
 

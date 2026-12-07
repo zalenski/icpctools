@@ -8,11 +8,13 @@ import java.util.List;
  * A missing tool, a non-zero exit, or empty output is {@link NowPlaying#none()},
  * because newer macOS versions can restrict the private media API this tool uses.
  */
-public final class NowPlayingCliControl implements MediaControl {
+public final class NowPlayingCliControl implements MediaControl, TrackSeek {
     static final String COMMAND = "nowplaying-cli";
     static final String INSTALL = "brew install nowplaying-cli";
     private static final List<String> GET = List.of(
             COMMAND, "get", "title", "artist", "album", "elapsedTime", "duration");
+    private static final List<String> SNAPSHOT = List.of(
+            COMMAND, "get", "title", "artist", "album", "elapsedTime", "duration", "playbackRate");
 
     private final CommandRunner runner;
 
@@ -40,6 +42,37 @@ public final class NowPlayingCliControl implements MediaControl {
     @Override
     public void toggle() {
         action(List.of(COMMAND, "togglePlayPause"), "toggle");
+    }
+
+    @Override
+    public void seek(double seconds) {
+        if (!Double.isFinite(seconds) || seconds < 0.0) {
+            throw new IllegalArgumentException("seconds");
+        }
+        String text;
+        if (seconds == Math.rint(seconds)) {
+            text = Long.toString((long) seconds);
+        } else {
+            text = Double.toString(seconds);
+        }
+        action(List.of(COMMAND, "seek", text), "seek");
+    }
+
+    /**
+     * Title, artist, album, position, duration, and playback rate.
+     * A missing tool or an empty reply is {@link PlaybackSnapshot#none()}.
+     */
+    public PlaybackSnapshot snapshot() {
+        CommandResult result;
+        try {
+            result = runner.run(SNAPSHOT);
+        } catch (MissingCommandException ex) {
+            return PlaybackSnapshot.none();
+        }
+        if (result == null || result.exitCode() != 0 || result.stdout().isBlank()) {
+            return PlaybackSnapshot.none();
+        }
+        return PlaybackSnapshot.parse(result.stdout());
     }
 
     @Override
