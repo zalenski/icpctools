@@ -443,6 +443,7 @@ public final class LpPlayerUi {
 
         Thread poller = new Thread(() -> {
             long previousSuccess = -1L;
+            TrackClock trackClock = new TrackClock();
             while (!Thread.currentThread().isInterrupted()) {
                 long started = clock.nanoTime();
                 PlaybackSnapshot snapshot;
@@ -476,9 +477,20 @@ public final class LpPlayerUi {
                 sideTimer.setRunning(playing);
                 boolean expired = sideTimer.expired();
                 NowPlaying shown = snapshot.playing();
+                Double local = trackClock.seconds(shown, finished);
+                Double live = PlaybackProgress.position(
+                        shown.positionSeconds(),
+                        snapshot.timestampEpochSeconds(),
+                        snapshot.playbackRate(),
+                        System.currentTimeMillis() / 1000.0,
+                        local);
+                if (live != null) {
+                    shown = shown.withPosition(live);
+                }
                 String timing = nowPlaying.roundTripText();
+                String labelText = shown.text();
                 SwingUtilities.invokeLater(() -> {
-                    now.setText(shown.text());
+                    now.setText(labelText);
                     roundTrip.setText(timing);
                 });
                 SideProgram.Action action = program.decide(down, shown, expired);

@@ -118,9 +118,11 @@ public class MediaControlTest {
     public void snapshotReadsPlaybackRateAndSeekGoesToZero() {
         ScriptedCommands commands = new ScriptedCommands();
         commands.respond(
-                List.of("nowplaying-cli", "get", "title", "artist", "album", "elapsedTime", "duration", "playbackRate"),
+                List.of(
+                        "nowplaying-cli", "get", "title", "artist", "album",
+                        "elapsedTime", "duration", "playbackRate", "timestamp"),
                 0,
-                "Song\nArtist\nAlbum\n12.5\n20\n1\n");
+                "Song\nArtist\nAlbum\n12.5\n20\n1\n1700000000\n");
         commands.respond(List.of("nowplaying-cli", "seek", "0"), 0, "");
         NowPlayingCliControl nowPlaying = new NowPlayingCliControl(commands);
         PlaybackSnapshot snapshot = nowPlaying.snapshot();
@@ -129,6 +131,7 @@ public class MediaControlTest {
         assertEquals(12.5, snapshot.playing().positionSeconds(), 0.0);
         assertEquals(20.0, snapshot.playing().durationSeconds(), 0.0);
         assertEquals(1.0, snapshot.playbackRate(), 0.0);
+        assertEquals(1_700_000_000.0, snapshot.timestampEpochSeconds(), 0.0);
         nowPlaying.seek(0.0);
         assertEquals(2, commands.calls().size());
 
@@ -151,7 +154,9 @@ public class MediaControlTest {
         ScriptedCommands commands = new ScriptedCommands();
         commands.respond(GET, 0, "Song\nArtist\nAlbum\n1\n2\n");
         commands.respond(
-                List.of("nowplaying-cli", "get", "title", "artist", "album", "elapsedTime", "duration", "playbackRate"),
+                List.of(
+                        "nowplaying-cli", "get", "title", "artist", "album",
+                        "elapsedTime", "duration", "playbackRate", "timestamp"),
                 0,
                 "Song\nArtist\nAlbum\n1\n2\n1\n");
         NowPlayingCliControl control = new NowPlayingCliControl(commands, clock);

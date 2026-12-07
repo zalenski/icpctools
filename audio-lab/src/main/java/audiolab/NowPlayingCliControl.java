@@ -14,7 +14,7 @@ public final class NowPlayingCliControl implements MediaControl, TrackSeek {
     private static final List<String> GET = List.of(
             COMMAND, "get", "title", "artist", "album", "elapsedTime", "duration");
     private static final List<String> SNAPSHOT = List.of(
-            COMMAND, "get", "title", "artist", "album", "elapsedTime", "duration", "playbackRate");
+            COMMAND, "get", "title", "artist", "album", "elapsedTime", "duration", "playbackRate", "timestamp");
 
     private final CommandRunner runner;
     private final NanoClock clock;
@@ -98,7 +98,7 @@ public final class NowPlayingCliControl implements MediaControl, TrackSeek {
     }
 
     /**
-     * Title, artist, album, position, duration, and playback rate.
+     * Title, artist, album, position, duration, playback rate, and the timestamp of that reading.
      * A missing tool or an empty reply is {@link PlaybackSnapshot#none()}.
      */
     public PlaybackSnapshot snapshot() {

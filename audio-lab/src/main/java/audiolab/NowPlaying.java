@@ -68,6 +68,13 @@ public final class NowPlaying {
         return durationSeconds;
     }
 
+    /**
+     * The same track with a computed position, in seconds.
+     */
+    public NowPlaying withPosition(Double positionSeconds) {
+        return new NowPlaying(title, artist, album, positionSeconds, durationSeconds);
+    }
+
     public boolean hasTrack() {
         if (title != null) {
             return true;
@@ -89,13 +96,15 @@ public final class NowPlaying {
         append(line, title);
         append(line, artist);
         append(line, album);
-        if (positionSeconds != null && durationSeconds != null) {
+        if (positionSeconds != null) {
             if (line.length() > 0) {
                 line.append("  ");
             }
             line.append(clock(positionSeconds));
-            line.append(" / ");
-            line.append(clock(durationSeconds));
+            if (durationSeconds != null) {
+                line.append(" / ");
+                line.append(clock(durationSeconds));
+            }
         }
         return line.toString();
     }
