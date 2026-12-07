@@ -2,7 +2,7 @@
 
 A separate experimental audio project that lives in this repository temporarily. It has standalone Ant and Gradle builds. Keep it separate from the root `build.xml`.
 
-The long-term target is a Raspberry Pi that receives AirPlay (Shairport Sync), runs Java DSP, and sends the stream to Bluetooth speakers, plus an LP/vinyl emulator. Audio is real-time. This project does not read or write WAV files. The Pi setup is in [PI-SETUP.md](PI-SETUP.md).
+The long-term target is a Raspberry Pi that receives AirPlay (Shairport Sync), runs Java DSP, and sends the stream to Bluetooth speakers, plus an LP/vinyl emulator. Audio is real-time. This project does not read or write WAV files. The Pi setup is in [PI-SETUP.md](PI-SETUP.md). The Mac loopback setup, iPhone or local audio through BlackHole into the LP chain, is in [MAC-SETUP.md](MAC-SETUP.md).
 
 I/O and effects meet only at float blocks, so a Java Sound line and a pipe or subprocess can be swapped without rewriting the chain.
 
