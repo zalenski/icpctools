@@ -275,6 +275,7 @@ public final class LpPlayerUi {
         panel.add(feedbackBasic);
         panel.add(feedbackEarly);
 
+        panel.add(effectBox("De-ess", false, effects.deesser::setBypassed));
         panel.add(effectBox("Frequency response", true, effects.eq::setBypassed));
         panel.add(effectBox("Mono bass", true, effects.bass::setBypassed));
         panel.add(effectBox("Saturation", true, effects.sat::setBypassed));
@@ -656,11 +657,12 @@ public final class LpPlayerUi {
         FeedbackSuppressor feedback = new FeedbackSuppressor(format);
         feedback.setBypassed(true);
         feedback.setEarlyDetection(false);
+        DeEsser deesser = new DeEsser(format);
         ProcessorChain chain = new ProcessorChain(eq, bass, saturation, noise, wow);
         DelayLine delay = new DelayLine(format);
-        VolumeCompensation volume = new VolumeCompensation(format, new ProcessorChain(feedback, chain, delay));
+        VolumeCompensation volume = new VolumeCompensation(format, new ProcessorChain(feedback, deesser, chain, delay));
         NeedleGate gate = new NeedleGate(format, volume);
-        return new Effects(eq, bass, saturation, noise, wow, feedback, chain, gate, delay, volume);
+        return new Effects(eq, bass, saturation, noise, wow, feedback, deesser, chain, gate, delay, volume);
     }
 
     private static String escape(String text) {
@@ -745,6 +747,7 @@ public final class LpPlayerUi {
         final VinylSurfaceNoise noise;
         final VinylWowFlutter wow;
         final FeedbackSuppressor feedback;
+        final DeEsser deesser;
         final ProcessorChain chain;
         final NeedleGate gate;
         final DelayLine delay;
@@ -757,6 +760,7 @@ public final class LpPlayerUi {
                 VinylSurfaceNoise noise,
                 VinylWowFlutter wow,
                 FeedbackSuppressor feedback,
+                DeEsser deesser,
                 ProcessorChain chain,
                 NeedleGate gate,
                 DelayLine delay,
@@ -767,6 +771,7 @@ public final class LpPlayerUi {
             this.noise = noise;
             this.wow = wow;
             this.feedback = feedback;
+            this.deesser = deesser;
             this.chain = chain;
             this.gate = gate;
             this.delay = delay;
