@@ -443,11 +443,16 @@ public final class LpPlayerUi {
 
         Thread poller = new Thread(() -> {
             while (!Thread.currentThread().isInterrupted()) {
+                long started = clock.nanoTime();
                 PlaybackSnapshot snapshot;
                 try {
                     snapshot = nowPlaying.snapshot();
                 } catch (RuntimeException ex) {
                     snapshot = PlaybackSnapshot.none();
+                }
+                long spent = clock.nanoTime() - started;
+                if (spent < 0L) {
+                    spent = 0L;
                 }
                 boolean down = effects.gate.down();
                 boolean playing;
@@ -457,37 +462,24 @@ public final class LpPlayerUi {
                     playing = down;
                 }
                 sideTimer.setRunning(playing);
-                long observed = clock.nanoTime();
-                Double remaining = TrackPrediction.remainingSeconds(
-                        snapshot.playing(),
-                        snapshot.playbackRate(),
-                        observed,
-                        observed);
+                boolean expired = sideTimer.expired();
                 NowPlaying shown = snapshot.playing();
                 String timing = nowPlaying.roundTripText();
                 SwingUtilities.invokeLater(() -> {
                     now.setText(shown.text());
                     roundTrip.setText(timing);
                 });
-                SideProgram.Action action = program.decide(down, shown, sideTimer.expired(), remaining);
+                SideProgram.Action action = program.decide(down, shown, expired);
                 int generation = sideGeneration.get();
-                if (action == SideProgram.Action.END_SIDE) {
-                    SwingUtilities.invokeLater(() -> {
-                        message.setText("Side ended");
-                    });
-                    try {
-                        performer.endSide(media, new SystemClock(), needleWait.get().doubleValue(), () -> {
-                            if (sideGeneration.get() == generation) {
-                                raise.run();
-                            }
-                        });
-                    } catch (InterruptedException ex) {
-                        Thread.currentThread().interrupt();
-                        return;
+                if (action == SideProgram.Action.CUT) {
+                    String label;
+                    if (expired) {
+                        label = "Side ended";
+                    } else {
+                        label = "Album changed";
                     }
-                } else if (action == SideProgram.Action.CUT) {
                     SwingUtilities.invokeLater(() -> {
-                        message.setText("Album changed");
+                        message.setText(label);
                     });
                     Double elapsed = shown.positionSeconds();
                     long trip = nowPlaying.lastRoundTripNanos();
@@ -518,7 +510,8 @@ public final class LpPlayerUi {
                         return;
                     }
                 }
-                long pause = SideProgram.pollNanos(down, remaining);
+                long target = SideProgram.pollNanos(down, expired, nowPlaying.lastRoundTripNanos());
+                long pause = SideProgram.waitNanos(target, spent);
                 try {
                     Thread.sleep(pause / 1_000_000L, (int) (pause % 1_000_000L));
                 } catch (InterruptedException ex) {

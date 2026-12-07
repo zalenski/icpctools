@@ -4,8 +4,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Fixed delay, allocated once.
- * The default is {@link #DEFAULT_SECONDS}, long enough that a side change detected
- * from now-playing can be silenced before those samples reach the speakers.
+     * The default is {@link #DEFAULT_SECONDS}, long enough that a track change
+     * noticed on the next now-playing round trip can be silenced before those
+     * samples reach the speakers.
  * Until the line is full, the block is silence. {@link #flush()} drops what is
  * buffered. {@link #silenceNewest(int)} zeroes only the newest frames, so older
  * audio still plays out. The audio thread applies both on the next
@@ -13,8 +14,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 public final class DelayLine implements Processor {
     /**
-     * 0.2 s. With {@link SideProgram#PAUSE_LEAD_SECONDS}, this covers a 176 ms
-     * {@code nowplaying-cli} round trip plus one 50 ms poll.
+     * 0.2 s. A now-playing round trip fits inside it, so the new track can be
+     * cleared before it reaches the speakers.
      */
     public static final double DEFAULT_SECONDS = 0.2;
 
