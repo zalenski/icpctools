@@ -88,5 +88,7 @@ public class VuMeterTest {
         double narrowRatio = 480.0 / narrow;
         double wideRatio = 800.0 / wide;
         assertEquals(narrowRatio, wideRatio, 0.35);
+        assertEquals(0.03, VuPanel.EDGE_INSET_FRACTION, 0.0);
+        assertEquals((int) Math.round(960 * 0.03), VuPanel.edgeInset(960));
     }
 }

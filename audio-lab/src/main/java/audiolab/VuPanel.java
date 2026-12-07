@@ -27,6 +27,8 @@ public final class VuPanel extends JComponent {
     public static final double LAMP_HOLD_SECONDS = 1.0;
     /** Width of one meter face divided by its height. Kept while the window is resized. */
     public static final double MOVEMENT_ASPECT = 1.45;
+    /** Scale, needles, labels, and lamps stay this fraction of the width in from each side. */
+    public static final double EDGE_INSET_FRACTION = 0.03;
     /** Design width before the window has been laid out. */
     public static final int DESIGN_WIDTH = 720;
 
@@ -73,7 +75,7 @@ public final class VuPanel extends JComponent {
         if (width < 2) {
             throw new IllegalArgumentException("width");
         }
-        int inset = 18;
+        int inset = edgeInset(width);
         int gap = 36;
         int faceWidth = (width - (inset * 2) - gap) / 2;
         if (faceWidth < 80) {
@@ -208,9 +210,9 @@ public final class VuPanel extends JComponent {
         g.setStroke(new BasicStroke(1f));
         g.drawLine(0, height - 1, width, height - 1);
 
-        int inset = 18;
+        int edge = edgeInset(width);
         int gap = 36;
-        int availableWidth = width - (inset * 2) - gap;
+        int availableWidth = width - gap;
         int availableHeight = height - 28;
         if (availableWidth < 2) {
             availableWidth = 2;
@@ -223,6 +225,28 @@ public final class VuPanel extends JComponent {
         int aspectWidth = (int) Math.round(movementHeight * MOVEMENT_ASPECT);
         if (movementWidth > aspectWidth) {
             movementWidth = aspectWidth;
+        }
+        for (int pass = 0; pass < 4; pass++) {
+            int pair = (movementWidth * 2) + gap;
+            int origin = (width - pair) / 2;
+            int radius = radiusFor(movementWidth, movementHeight);
+            int reach = outerReach(radius);
+            int half = movementWidth / 2;
+            int lampRight = origin + movementWidth + gap + half + reach;
+            int lampLeft = origin + half - reach;
+            int overflow = lampRight - (width - edge);
+            int overflowLeft = edge - lampLeft;
+            if (overflowLeft > overflow) {
+                overflow = overflowLeft;
+            }
+            if (overflow <= 0) {
+                break;
+            }
+            movementWidth -= overflow;
+            if (movementWidth < 40) {
+                movementWidth = 40;
+                break;
+            }
         }
         int aspectHeight = (int) Math.round(movementWidth / MOVEMENT_ASPECT);
         if (movementHeight > aspectHeight) {
@@ -344,6 +368,37 @@ public final class VuPanel extends JComponent {
             extent = 1;
         }
         g.drawArc(cx - radius, pivotY - radius, radius * 2, radius * 2, (int) Math.round(Math.toDegrees(start)), extent);
+    }
+
+    /** Pixels kept clear on one side so the lamp and the +3 label stay off the bezel. */
+    static int edgeInset(int width) {
+        int edge = (int) Math.round(width * EDGE_INSET_FRACTION);
+        if (edge < 1) {
+            edge = 1;
+        }
+        return edge;
+    }
+
+    private static int radiusFor(int movementWidth, int movementHeight) {
+        int pivotDrop = Math.max(16, movementHeight / 8);
+        int radius = Math.min(movementWidth / 2 - 8, movementHeight - pivotDrop - 4);
+        if (radius < 20) {
+            radius = 20;
+        }
+        return radius;
+    }
+
+    /** Distance from a face centre to the lamp or the outer label, including its glow. */
+    private static int outerReach(int radius) {
+        int lampSize = Math.max(8, radius / 12);
+        int lampReach = (int) Math.round(Math.cos(ARC_RIGHT) * (radius + lampSize)) + (lampSize * 2) + 4;
+        int labelRadius = radius + (radius / 7) + 8;
+        int font = Math.max(9, radius / 11);
+        int labelReach = (int) Math.round(Math.cos(ARC_RIGHT) * labelRadius) + font + 6;
+        if (lampReach > labelReach) {
+            return lampReach;
+        }
+        return labelReach;
     }
 
     /** Math angle, 0 pointing right, increasing counter-clockwise. */
