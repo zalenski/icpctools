@@ -1,0 +1,470 @@
+package audiolab;
+
+import java.awt.Component;
+import java.awt.FlowLayout;
+import java.awt.GraphicsEnvironment;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
+import java.util.List;
+
+import javax.sound.sampled.AudioSystem;
+import javax.sound.sampled.Mixer;
+import javax.swing.BoxLayout;
+import javax.swing.JButton;
+import javax.swing.JCheckBox;
+import javax.swing.JComboBox;
+import javax.swing.JFrame;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.JSpinner;
+import javax.swing.SpinnerNumberModel;
+import javax.swing.SwingUtilities;
+import javax.swing.BorderFactory;
+
+/**
+ * Mac listening window. On start it remembers the system output, plays to that device,
+ * and switches the system output to BlackHole. Closing the window, or Ctrl-C, restores it.
+ * Run with {@code ./gradlew runPlayer} from {@code audio-lab}.
+ */
+public final class LpPlayerUi {
+    static final int BUFFER_FRAMES = 1024;
+    static final int BLOCK_FRAMES = 256;
+
+    private LpPlayerUi() {
+    }
+
+    public static void main(String[] args) {
+        if (GraphicsEnvironment.isHeadless()) {
+            System.err.println("LpPlayerUi needs a display");
+            System.exit(1);
+            return;
+        }
+        Options options;
+        try {
+            options = parse(args);
+        } catch (IllegalArgumentException ex) {
+            System.err.println(ex.getMessage());
+            System.err.println(usage());
+            System.exit(1);
+            return;
+        }
+        try {
+            start(options);
+        } catch (IllegalStateException | IllegalArgumentException ex) {
+            System.err.println(ex.getMessage());
+            System.exit(1);
+        }
+    }
+
+    static Options parse(String[] args) {
+        if (args == null) {
+            throw new IllegalArgumentException("args");
+        }
+        String blackHole = PlaybackDevices.BLACKHOLE_2CH;
+        double waitSeconds = NeedleDropSequence.DEFAULT_WAIT_SECONDS;
+        int sampleRate = AudioFormat.DEFAULT_SAMPLE_RATE;
+        for (int i = 0; i < args.length; i++) {
+            String arg = args[i];
+            if (arg.equals("--help")) {
+                throw new IllegalArgumentException("LpPlayerUi");
+            } else if (arg.equals("--blackhole") || arg.startsWith("--blackhole=")) {
+                blackHole = value(args, i, "--blackhole");
+                if (!arg.startsWith("--blackhole=")) {
+                    i++;
+                }
+            } else if (arg.equals("--wait") || arg.startsWith("--wait=")) {
+                waitSeconds = wait(value(args, i, "--wait"));
+                if (!arg.startsWith("--wait=")) {
+                    i++;
+                }
+            } else if (arg.equals("--rate") || arg.startsWith("--rate=")) {
+                sampleRate = positiveInt(value(args, i, "--rate"), "--rate");
+                if (!arg.startsWith("--rate=")) {
+                    i++;
+                }
+            } else {
+                throw new IllegalArgumentException("unknown argument: " + arg);
+            }
+        }
+        if (blackHole.isEmpty()) {
+            throw new IllegalArgumentException("--blackhole needs a value");
+        }
+        return new Options(blackHole, waitSeconds, sampleRate);
+    }
+
+    static void start(Options options) {
+        SystemAudioDevices devices = new SystemAudioDevices();
+        String original = PlaybackDevices.requireSpeakers(devices.currentOutput());
+        List<String> playback = PlaybackDevices.playbackNames(AudioSystem.getMixerInfo(), mixer -> {
+            Mixer opened = AudioSystem.getMixer(mixer);
+            return opened.getSourceLineInfo().length;
+        });
+        if (playback.isEmpty()) {
+            throw new IllegalStateException("no playback device other than BlackHole");
+        }
+        String selected = PlaybackDevices.choose(original, playback);
+        AudioFormat format = new AudioFormat(options.sampleRate, AudioFormat.DEFAULT_CHANNELS);
+        JavaSoundSource source = new JavaSoundSource(
+                format,
+                PcmEncoding.S16LE,
+                BUFFER_FRAMES,
+                options.blackHole);
+        Effects effects = effects(format);
+        LpEngine engine = new LpEngine(
+                source,
+                effects.chain,
+                deviceName -> new JavaSoundSink(format, PcmEncoding.S16LE, BUFFER_FRAMES, deviceName),
+                selected,
+                NeedleDrop.render(format),
+                BLOCK_FRAMES);
+        Thread audio = new Thread(engine, "audio-lab-player");
+        audio.start();
+        boolean ready;
+        try {
+            ready = engine.awaitReady(5_000L);
+        } catch (InterruptedException ex) {
+            engine.requestStop();
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("interrupted while opening the output", ex);
+        }
+        if (!ready) {
+            engine.requestStop();
+            Throwable failure = engine.failure();
+            if (failure instanceof RuntimeException) {
+                throw (RuntimeException) failure;
+            }
+            throw new IllegalStateException(engine.status());
+        }
+        OutputRestore restore = new OutputRestore(devices, original);
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            restore.restore();
+        }, "audio-lab-restore"));
+        try {
+            devices.setOutput(options.blackHole);
+        } catch (RuntimeException ex) {
+            engine.requestStop();
+            throw ex;
+        }
+        MediaControl media;
+        try {
+            media = MediaControls.select(new ProcessCommandRunner());
+        } catch (RuntimeException ex) {
+            engine.requestStop();
+            throw ex;
+        }
+        SwingUtilities.invokeLater(() -> {
+            show(options, engine, effects, media, playback, selected, restore, audio);
+        });
+    }
+
+    private static void show(
+            Options options,
+            LpEngine engine,
+            Effects effects,
+            MediaControl media,
+            List<String> playback,
+            String selected,
+            OutputRestore restore,
+            Thread audio) {
+        JFrame frame = new JFrame("LP Player");
+        frame.setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
+        JPanel panel = new JPanel();
+        panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
+        panel.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
+
+        JLabel now = new JLabel("Nothing playing");
+        now.setAlignmentX(Component.LEFT_ALIGNMENT);
+        panel.add(now);
+
+        JPanel transport = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        transport.setAlignmentX(Component.LEFT_ALIGNMENT);
+        JButton play = new JButton("Play/Pause");
+        JButton needle = new JButton("Needle drop");
+        JSpinner wait = new JSpinner(new SpinnerNumberModel(
+                Double.valueOf(options.waitSeconds),
+                Double.valueOf(0.0),
+                Double.valueOf(NeedleDropSequence.MAX_WAIT_SECONDS),
+                Double.valueOf(0.1)));
+        transport.add(play);
+        transport.add(needle);
+        transport.add(new JLabel("Wait (s)"));
+        transport.add(wait);
+        panel.add(transport);
+
+        JButton bypass = new JButton("Bypass: off");
+        bypass.setAlignmentX(Component.LEFT_ALIGNMENT);
+        panel.add(bypass);
+
+        panel.add(effectBox("Frequency response", true, effects.eq::setBypassed));
+        panel.add(effectBox("Mono bass", true, effects.bass::setBypassed));
+        panel.add(effectBox("Saturation", true, effects.sat::setBypassed));
+        panel.add(effectBox("Surface noise", true, effects.noise::setBypassed));
+        JCheckBox scratch = checkBox("Scratch", false);
+        scratch.addActionListener(event -> {
+            effects.noise.setScratch(scratch.isSelected());
+        });
+        panel.add(scratch);
+        panel.add(effectBox("Wow and flutter", true, effects.wow::setBypassed));
+
+        JLabel outputLabel = new JLabel("Playback device");
+        outputLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
+        panel.add(outputLabel);
+        JComboBox<String> output = new JComboBox<>(playback.toArray(new String[0]));
+        output.setSelectedItem(selected);
+        output.setAlignmentX(Component.LEFT_ALIGNMENT);
+        panel.add(output);
+
+        JLabel status = new JLabel(engine.status());
+        status.setAlignmentX(Component.LEFT_ALIGNMENT);
+        panel.add(status);
+        JLabel message = new JLabel(" ");
+        message.setAlignmentX(Component.LEFT_ALIGNMENT);
+        panel.add(message);
+
+        JLabel hint = new JLabel("<html>System output is BlackHole. Close the window, or press Ctrl-C, to restore "
+                + escape(restore.original()) + ".</html>");
+        hint.setAlignmentX(Component.LEFT_ALIGNMENT);
+        panel.add(hint);
+
+        play.addActionListener(event -> {
+            Thread worker = new Thread(() -> {
+                try {
+                    media.toggle();
+                } catch (RuntimeException ex) {
+                    SwingUtilities.invokeLater(() -> {
+                        message.setText(ex.getMessage());
+                    });
+                }
+            }, "audio-lab-transport");
+            worker.setDaemon(true);
+            worker.start();
+        });
+        needle.addActionListener(event -> {
+            double seconds = ((Number) wait.getValue()).doubleValue();
+            needle.setEnabled(false);
+            Thread worker = new Thread(() -> {
+                try {
+                    new NeedleDropSequence(media, () -> {
+                        engine.armNeedle();
+                    }, new SystemClock(), seconds).run();
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                    SwingUtilities.invokeLater(() -> {
+                        message.setText("needle drop interrupted");
+                    });
+                } catch (RuntimeException ex) {
+                    SwingUtilities.invokeLater(() -> {
+                        message.setText(ex.getMessage());
+                    });
+                } finally {
+                    SwingUtilities.invokeLater(() -> {
+                        needle.setEnabled(true);
+                    });
+                }
+            }, "audio-lab-needle");
+            worker.setDaemon(true);
+            worker.start();
+        });
+        bypass.addActionListener(event -> {
+            boolean next = !effects.chain.bypassed();
+            effects.chain.setBypassed(next);
+            if (next) {
+                bypass.setText("Bypass: on");
+            } else {
+                bypass.setText("Bypass: off");
+            }
+        });
+        output.addActionListener(event -> {
+            Object item = output.getSelectedItem();
+            if (item instanceof String) {
+                try {
+                    engine.setOutput((String) item);
+                } catch (RuntimeException ex) {
+                    message.setText(ex.getMessage());
+                }
+            }
+        });
+
+        Thread poller = new Thread(() -> {
+            while (!Thread.currentThread().isInterrupted()) {
+                NowPlaying playing;
+                try {
+                    playing = media.nowPlaying();
+                } catch (RuntimeException ex) {
+                    playing = NowPlaying.none();
+                }
+                NowPlaying shown = playing;
+                SwingUtilities.invokeLater(() -> {
+                    now.setText(shown.text());
+                });
+                try {
+                    Thread.sleep(1_000L);
+                } catch (InterruptedException ex) {
+                    return;
+                }
+            }
+        }, "audio-lab-now-playing");
+        poller.setDaemon(true);
+        poller.start();
+
+        javax.swing.Timer timer = new javax.swing.Timer(250, event -> {
+            String text = engine.status();
+            if (text != null) {
+                status.setText(text);
+            }
+        });
+        timer.start();
+
+        frame.addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowClosing(WindowEvent event) {
+                poller.interrupt();
+                timer.stop();
+                engine.requestStop();
+                try {
+                    audio.join(2_000L);
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                }
+                try {
+                    restore.restore();
+                } catch (RuntimeException ex) {
+                    System.err.println(ex.getMessage());
+                }
+                frame.dispose();
+            }
+        });
+
+        frame.setContentPane(panel);
+        frame.pack();
+        frame.setLocationByPlatform(true);
+        frame.setVisible(true);
+    }
+
+    private static JCheckBox effectBox(String label, boolean on, Bypass bypass) {
+        JCheckBox box = checkBox(label, on);
+        box.addActionListener(event -> {
+            bypass.setBypassed(!box.isSelected());
+        });
+        return box;
+    }
+
+    private static JCheckBox checkBox(String label, boolean on) {
+        JCheckBox box = new JCheckBox(label, on);
+        box.setAlignmentX(Component.LEFT_ALIGNMENT);
+        return box;
+    }
+
+    private static Effects effects(AudioFormat format) {
+        VinylFrequencyResponse eq = new VinylFrequencyResponse(format);
+        VinylMonoBass bass = new VinylMonoBass(format);
+        VinylSaturation saturation = new VinylSaturation(format);
+        VinylSurfaceNoise noise = new VinylSurfaceNoise(format);
+        VinylWowFlutter wow = new VinylWowFlutter(format);
+        ProcessorChain chain = new ProcessorChain(eq, bass, saturation, noise, wow);
+        return new Effects(eq, bass, saturation, noise, wow, chain);
+    }
+
+    private static String escape(String text) {
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '&') {
+                out.append("&amp;");
+            } else if (c == '<') {
+                out.append("&lt;");
+            } else if (c == '>') {
+                out.append("&gt;");
+            } else {
+                out.append(c);
+            }
+        }
+        return out.toString();
+    }
+
+    private static String value(String[] args, int index, String flag) {
+        String arg = args[index];
+        String prefix = flag + "=";
+        if (arg.startsWith(prefix)) {
+            String found = arg.substring(prefix.length());
+            if (found.isEmpty()) {
+                throw new IllegalArgumentException(flag + " needs a value");
+            }
+            return found;
+        }
+        if (index + 1 >= args.length) {
+            throw new IllegalArgumentException(flag + " needs a value");
+        }
+        return args[index + 1];
+    }
+
+    private static double wait(String text) {
+        double value;
+        try {
+            value = Double.parseDouble(text);
+        } catch (NumberFormatException ex) {
+            throw new IllegalArgumentException("--wait must be a number");
+        }
+        if (!Double.isFinite(value) || value < 0.0 || value > NeedleDropSequence.MAX_WAIT_SECONDS) {
+            throw new IllegalArgumentException("--wait must be in [0, " + NeedleDropSequence.MAX_WAIT_SECONDS + "]");
+        }
+        return value;
+    }
+
+    private static int positiveInt(String text, String flag) {
+        int value;
+        try {
+            value = Integer.parseInt(text);
+        } catch (NumberFormatException ex) {
+            throw new IllegalArgumentException(flag + " must be an integer");
+        }
+        if (value <= 0) {
+            throw new IllegalArgumentException(flag + " must be positive");
+        }
+        return value;
+    }
+
+    private static String usage() {
+        return "Usage: LpPlayerUi [--blackhole NAME] [--wait SECONDS] [--rate R]";
+    }
+
+    private interface Bypass {
+        void setBypassed(boolean bypassed);
+    }
+
+    private static final class Effects {
+        final VinylFrequencyResponse eq;
+        final VinylMonoBass bass;
+        final VinylSaturation sat;
+        final VinylSurfaceNoise noise;
+        final VinylWowFlutter wow;
+        final ProcessorChain chain;
+
+        private Effects(
+                VinylFrequencyResponse eq,
+                VinylMonoBass bass,
+                VinylSaturation sat,
+                VinylSurfaceNoise noise,
+                VinylWowFlutter wow,
+                ProcessorChain chain) {
+            this.eq = eq;
+            this.bass = bass;
+            this.sat = sat;
+            this.noise = noise;
+            this.wow = wow;
+            this.chain = chain;
+        }
+    }
+
+    static final class Options {
+        final String blackHole;
+        final double waitSeconds;
+        final int sampleRate;
+
+        private Options(String blackHole, double waitSeconds, int sampleRate) {
+            this.blackHole = blackHole;
+            this.waitSeconds = waitSeconds;
+            this.sampleRate = sampleRate;
+        }
+    }
+}

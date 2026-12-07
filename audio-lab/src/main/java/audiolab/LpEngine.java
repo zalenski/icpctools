@@ -1,0 +1,208 @@
+package audiolab;
+
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
+
+/**
+ * Reads the loopback, runs the chain, and writes to a playback device.
+ * The device name and the needle-drop arm are changed from the UI thread.
+ * This thread is the only one that opens or closes the sink.
+ */
+public final class LpEngine implements Runnable {
+    /**
+     * Opens a playback sink. Called on the audio thread, including when the device changes.
+     */
+    public interface SinkFactory {
+        AudioSink open(String deviceName);
+    }
+
+    private final AudioSource source;
+    private final ProcessorChain chain;
+    private final SinkFactory sinks;
+    private final AtomicReference<String> outputName;
+    private final float[] needle;
+    private final int blockFrames;
+    private final AtomicBoolean armNeedle = new AtomicBoolean();
+    private final CountDownLatch started = new CountDownLatch(1);
+    private volatile boolean running = true;
+    private volatile boolean ready;
+    private volatile String status = "starting";
+    private volatile Throwable failure;
+
+    public LpEngine(
+            AudioSource source,
+            ProcessorChain chain,
+            SinkFactory sinks,
+            String outputName,
+            float[] needle,
+            int blockFrames) {
+        if (source == null || chain == null || sinks == null) {
+            throw new IllegalArgumentException("engine");
+        }
+        if (needle == null) {
+            throw new IllegalArgumentException("needle");
+        }
+        if (blockFrames <= 0) {
+            throw new IllegalArgumentException("blockFrames");
+        }
+        if (outputName == null || outputName.isEmpty() || ListenDemo.isBlackHole(outputName)) {
+            throw new IllegalArgumentException("output must not be BlackHole");
+        }
+        AudioFormat format = source.format();
+        if (format == null) {
+            throw new IllegalArgumentException("format");
+        }
+        if ((needle.length % format.channels()) != 0) {
+            throw new IllegalArgumentException("needle");
+        }
+        this.source = source;
+        this.chain = chain;
+        this.sinks = sinks;
+        this.outputName = new AtomicReference<>(outputName);
+        this.needle = needle;
+        this.blockFrames = blockFrames;
+    }
+
+    public void armNeedle() {
+        armNeedle.set(true);
+    }
+
+    public void setOutput(String name) {
+        if (name == null || name.isEmpty() || ListenDemo.isBlackHole(name)) {
+            throw new IllegalArgumentException("output must not be BlackHole");
+        }
+        outputName.set(name);
+    }
+
+    public String output() {
+        return outputName.get();
+    }
+
+    public String status() {
+        return status;
+    }
+
+    public Throwable failure() {
+        return failure;
+    }
+
+    public boolean ready() {
+        return ready;
+    }
+
+    public boolean awaitReady(long millis) throws InterruptedException {
+        if (millis < 0L) {
+            throw new IllegalArgumentException("millis");
+        }
+        started.await(millis, TimeUnit.MILLISECONDS);
+        return ready;
+    }
+
+    /**
+     * Stops the loop. Closes the source so a blocking read returns.
+     */
+    public void requestStop() {
+        running = false;
+        closeQuietly(source);
+    }
+
+    @Override
+    public void run() {
+        String current = outputName.get();
+        AudioSink sink;
+        try {
+            sink = sinks.open(current);
+        } catch (RuntimeException ex) {
+            failure = ex;
+            status = message(ex);
+            started.countDown();
+            return;
+        }
+        if (sink == null) {
+            failure = new IllegalStateException("output did not open");
+            status = failure.getMessage();
+            started.countDown();
+            return;
+        }
+        ready = true;
+        status = "output: " + current;
+        started.countDown();
+        AudioFormat format = source.format();
+        float[] block = new float[format.sampleCount(blockFrames)];
+        int needleAt = -1;
+        try {
+            while (running) {
+                String want = outputName.get();
+                if (!want.equals(current)) {
+                    AudioSink next = null;
+                    try {
+                        next = sinks.open(want);
+                    } catch (RuntimeException ex) {
+                        status = message(ex);
+                        outputName.compareAndSet(want, current);
+                    }
+                    if (next != null) {
+                        closeQuietly(sink);
+                        sink = next;
+                        current = want;
+                        status = "output: " + current;
+                    }
+                }
+                if (armNeedle.compareAndSet(true, false)) {
+                    needleAt = 0;
+                }
+                int frames;
+                try {
+                    frames = source.read(block);
+                } catch (RuntimeException ex) {
+                    if (!running) {
+                        return;
+                    }
+                    throw ex;
+                }
+                if (!running) {
+                    return;
+                }
+                if (frames < 0) {
+                    status = "input ended";
+                    return;
+                }
+                if (frames == 0) {
+                    continue;
+                }
+                if (needleAt >= 0) {
+                    needleAt = NeedleDrop.mix(block, frames, format.channels(), needle, needleAt);
+                }
+                chain.process(block, frames);
+                sink.write(block, frames);
+            }
+        } catch (RuntimeException ex) {
+            if (running) {
+                failure = ex;
+                status = message(ex);
+            }
+        } finally {
+            closeQuietly(sink);
+            closeQuietly(source);
+        }
+    }
+
+    private static String message(Throwable ex) {
+        if (ex.getMessage() == null || ex.getMessage().isEmpty()) {
+            return ex.getClass().getSimpleName();
+        }
+        return ex.getMessage();
+    }
+
+    private static void closeQuietly(Object resource) {
+        if (resource instanceof AutoCloseable) {
+            try {
+                ((AutoCloseable) resource).close();
+            } catch (Exception ex) {
+                // Switching outputs, or the source was already closed to unblock a read.
+            }
+        }
+    }
+}

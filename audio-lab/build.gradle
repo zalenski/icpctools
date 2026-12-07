@@ -7,6 +7,13 @@ application {
     mainClass = 'audiolab.ListenDemo'
 }
 
+tasks.register('runPlayer', JavaExec) {
+    group = 'application'
+    description = 'Open the LP player window. On macOS it switches system output to BlackHole and restores it on quit.'
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'audiolab.LpPlayerUi'
+}
+
 group = 'audiolab'
 version = '0.1.0'
 
