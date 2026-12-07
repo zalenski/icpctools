@@ -320,6 +320,9 @@ public class LpEngineTest {
         engine.setRightOutput("Headphones");
         engine.run();
         assertEquals(10.0, engine.mainFillMillis(), 0.01);
+        assertTrue(engine.driftCorrection());
+        engine.setDriftCorrection(false);
+        assertFalse(engine.driftCorrection());
         assertTrue(engine.rightClockActive());
         assertEquals(10.0, engine.rightFillMillis(), 0.01);
         assertTrue(Double.isNaN(engine.mainDriftPpm()));

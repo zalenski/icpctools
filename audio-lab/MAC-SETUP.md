@@ -44,7 +44,7 @@ For that command-line chain, the system output should be BlackHole alone. You th
 
 System Settings → Sound → Output → BlackHole 2ch.
 
-Open Audio MIDI Setup (Spotlight: Audio MIDI Setup). Select BlackHole 2ch and set the format to 48000 Hz, 2 channels. Select the speakers, or the Bluetooth speaker, and set the same format. `audio-lab` does not resample. The Java default is 48000 Hz stereo, and the line open follows that rate.
+Open Audio MIDI Setup (Spotlight: Audio MIDI Setup). Select BlackHole 2ch and set the format to 48000 Hz, 2 channels. Select the speakers, or the Bluetooth speaker, and set the same format. The player does not convert 44100 Hz to 48000 Hz. The Java default is 48000 Hz stereo, and the line open follows that rate.
 
 ### Hearing the dry signal as well
 
@@ -94,11 +94,11 @@ ant runPlayer
 
 On start the window reads the current system output and uses that device for Java playback. That device must not be BlackHole. It then switches the system output to `BlackHole 2ch`. AirPlay or an app on the Mac plays into BlackHole, the LP chain processes it, and Java writes to the speakers.
 
-The dropdown lists Java Sound playback devices except BlackHole. Picking one switches the Java output while audio is running. Set BlackHole and the speakers to 48000 Hz in Audio MIDI Setup first. The window does not resample.
+The dropdown lists Java Sound playback devices except BlackHole. Picking one switches the Java output while audio is running. Set BlackHole and the speakers to 48000 Hz in Audio MIDI Setup first. The window does not convert one sample rate to another.
 
-Right channel starts empty. Empty sends both channels to the playback device. Choosing a device sends the left channel there and the right channel to the chosen device, using the same playback-device list. Right delay runs from -300 ms to +300 ms. A positive value delays the right side, and a negative value delays the left side, so two Bluetooth speakers can be lined up. Two separate devices have their own clocks and will drift slowly. For a long session, make a macOS Aggregate Device in Audio MIDI Setup, turn on drift correction, and select that aggregate as the main playback device instead.
+Right channel starts empty. Empty sends both channels to the playback device. Choosing a device sends the left channel there and the right channel to the chosen device, using the same playback-device list. Right delay runs from -300 ms to +300 ms. A positive value delays the right side, and a negative value delays the left side, so two Bluetooth speakers can be lined up. Java cannot see the buffer inside a Bluetooth speaker, so that slider stays the fixed offset. The resampler only stops the slow drift on top of it.
 
-The window also shows each playback device against the capture clock. The number is parts per million, from a regression over several seconds of frames read from the input and `getLongFramePosition` on that output, with the wall clock as a sanity check. Next to it is how full that output's buffer is, in milliseconds. The right-channel figures appear only while a second device is selected.
+The window shows each playback device against the capture clock. The number is parts per million, from a regression over several seconds of frames read from the input and `getLongFramePosition` on that output, with the wall clock as a sanity check. Next to it is how full that output's buffer is, in milliseconds. The right-channel figures appear only while a second device is selected. Drift correction is on by default. Each output is resampled on its own, by at most ±500 ppm, so its buffer stays near half full and the two clocks do not walk apart. The ratio slews, so the correction does not click. Uncheck Drift correction and the ratio eases back to 1 for comparison. This is not a 44100-to-48000 converter. An Aggregate Device in Audio MIDI Setup, with drift correction on, is still a good main output when macOS should do the correction instead.
 
 Each vinyl effect has a checkbox. They start on, except Scratch. Bypass turns the whole chain off and on again. No LP bypasses that vinyl chain while it is checked and leaves the other boxes as they are. Feedback: basic and Feedback: early start off. Early also turns the base rule on. The suppressor runs on the input before the vinyl effects. De-ess starts off. It reduces a loud 5–9 kHz band by about 6 dB and leaves a low tone alone. Declip starts off. It is first in the chain, after the volume compensation restores the level. Short runs at full scale are rebuilt with a cubic, the signal is lowered by 3 dB so the new peaks fit, and the lookahead is 12 samples. Transients starts off. It boosts attacks by up to 4 dB and leaves a steady tone alone. The crest factor of the output, peak against RMS over about a second, is shown whether or not that box is on. A cream stereo VU meter spans the top of the window, full width, L and R side by side. 0 VU is -18 dBFS. The needles reach 99% in about 300 ms, with about 1.2% overshoot, and a lamp lights above +3 VU or near full scale. It reads the final output, with most of the system volume taken back out, so a 12 dB volume change moves the needles about 1.2 dB. The needle and the side timer are unchanged.
 
@@ -128,7 +128,7 @@ AirPlay Receiver can stay on. Turn it off in the same AirDrop & Continuity pane,
 
 Silence. Confirm the system output is BlackHole 2ch, or a Multi-Output Device that includes it. In Audio MIDI Setup, put the BlackHole input and output levels all the way up. That check is in the BlackHole FAQ. Confirm Microphone permission for `java`. Confirm `--input-name` matches the capture name from `--list`, and that something is actually playing.
 
-Wrong sample rate. Set BlackHole and the speakers to 48000 Hz in Audio MIDI Setup, and pass `--rate 48000`. A mismatch is a failed line open, or audio at the wrong speed. There is no resampler in this project.
+Wrong sample rate. Set BlackHole and the speakers to 48000 Hz in Audio MIDI Setup, and pass `--rate 48000`. A mismatch is a failed line open, or audio at the wrong speed. Drift correction only trims a few hundred parts per million around the rate the line opened at.
 
 Feedback. The program refuses a BlackHole `--output` and refuses identical input and output names. A howl after that means the system output is the speakers while Java is also writing to them, or a Multi-Output Device includes those speakers. For the LP chain, set the system output to BlackHole only and keep `--output` on the speakers.
 

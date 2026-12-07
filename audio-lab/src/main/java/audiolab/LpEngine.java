@@ -37,6 +37,7 @@ public final class LpEngine implements Runnable {
     private volatile boolean inputSilent;
     private volatile String status = "starting";
     private volatile Throwable failure;
+    private final DriftGate driftGate = new DriftGate();
     private long inputFrames;
     private volatile double mainDriftPpm = Double.NaN;
     private volatile double mainFillMillis = Double.NaN;
@@ -169,6 +170,18 @@ public final class LpEngine implements Runnable {
     /** True while a second device is open and being measured. */
     public boolean rightClockActive() {
         return rightClockActive;
+    }
+
+    /**
+     * When true, each output is resampled so its buffer stays near half full.
+     * When false, the ratio slews back to 1. Starts on.
+     */
+    public void setDriftCorrection(boolean enabled) {
+        driftGate.setEnabled(enabled);
+    }
+
+    public boolean driftCorrection() {
+        return driftGate.enabled();
     }
 
     public String status() {
@@ -381,7 +394,7 @@ public final class LpEngine implements Runnable {
 
     private AudioSink measure(AudioSink sink) {
         if (sink instanceof PlaybackClock) {
-            return new OutputMeter(sink, (PlaybackClock) sink);
+            return new OutputMeter(sink, (PlaybackClock) sink, blockFrames, driftGate);
         }
         return sink;
     }

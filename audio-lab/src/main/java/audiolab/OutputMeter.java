@@ -1,34 +1,65 @@
 package audiolab;
 
 /**
- * Measures one playback device against frames read from the capture line.
- * The sink underneath is unchanged. {@link #write} does not allocate.
+ * One playback device: measures its clock, and resamples so its buffer stays near half full.
+ * The resampler is always in the path. Turning correction off slews the ratio back to 1,
+ * which at an integer phase copies samples unchanged after a few frames of lookahead.
+ * The manual inter-speaker delay stays outside this class. {@link #write} does not allocate.
  */
 final class OutputMeter implements AudioSink, AutoCloseable {
     private final AudioSink sink;
     private final PlaybackClock clock;
+    private final DriftGate gate;
     private final double sampleRate;
     private final ClockDrift drift;
     private final BufferFill fill;
+    private final FillController controller;
+    private final DriftResampler resampler;
+    private final float[] scratch;
+    private final int scratchFrames;
     private long pendingInput;
     private long pendingNanos;
     private long lastNanos;
     private boolean noted;
     private boolean haveLast;
 
-    OutputMeter(AudioSink sink, PlaybackClock clock) {
-        if (sink == null || clock == null) {
+    OutputMeter(AudioSink sink, PlaybackClock clock, int maxFrames, DriftGate gate) {
+        if (sink == null || clock == null || gate == null) {
             throw new IllegalArgumentException("sink");
+        }
+        if (maxFrames <= 0) {
+            throw new IllegalArgumentException("maxFrames");
         }
         AudioFormat format = sink.format();
         if (format == null) {
             throw new IllegalArgumentException("format");
         }
+        int buffer = clock.bufferFrames();
+        if (buffer <= 0) {
+            throw new IllegalArgumentException("bufferFrames");
+        }
         this.sink = sink;
         this.clock = clock;
+        this.gate = gate;
         this.sampleRate = format.sampleRate();
         this.drift = new ClockDrift(sampleRate);
         this.fill = new BufferFill();
+        int targetFrames = buffer / 2;
+        if (targetFrames < 1) {
+            targetFrames = 1;
+        }
+        this.controller = new FillController(sampleRate, targetFrames * 1000.0 / sampleRate);
+        this.resampler = new DriftResampler(format, maxFrames);
+        this.scratchFrames = maxFrames + 8;
+        this.scratch = new float[format.sampleCount(scratchFrames)];
+        try {
+            float[] silence = new float[format.sampleCount(targetFrames)];
+            sink.write(silence, targetFrames);
+        } catch (RuntimeException ex) {
+            close();
+            throw ex;
+        }
+        observe();
     }
 
     /**
@@ -56,7 +87,12 @@ final class OutputMeter implements AudioSink, AutoCloseable {
 
     @Override
     public void write(float[] buffer, int frames) {
-        sink.write(buffer, frames);
+        controller.setEnabled(gate.enabled());
+        resampler.setPpm(controller.nextPpm(fill.millis(), frames));
+        int produced = resampler.process(buffer, frames, scratch, scratchFrames);
+        if (produced > 0) {
+            sink.write(scratch, produced);
+        }
         observe();
     }
 

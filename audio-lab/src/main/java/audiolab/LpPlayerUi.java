@@ -355,6 +355,12 @@ public final class LpPlayerUi {
         JLabel status = new JLabel(engine.status());
         status.setAlignmentX(Component.LEFT_ALIGNMENT);
         panel.add(status);
+        JCheckBox driftBox = new JCheckBox("Drift correction", true);
+        driftBox.setAlignmentX(Component.LEFT_ALIGNMENT);
+        driftBox.addActionListener(event -> {
+            engine.setDriftCorrection(driftBox.isSelected());
+        });
+        panel.add(driftBox);
         JLabel driftLabel = new JLabel(DriftText.line(Double.NaN, Double.NaN, false, Double.NaN, Double.NaN));
         driftLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
         panel.add(driftLabel);
