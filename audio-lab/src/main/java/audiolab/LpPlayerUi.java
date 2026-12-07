@@ -239,6 +239,9 @@ public final class LpPlayerUi {
         transport.add(new JLabel("Wait (s)"));
         transport.add(wait);
         panel.add(transport);
+        panel.add(dbSlider("Needle", (int) NeedleDrop.MIN_DB, (int) NeedleDrop.MAX_DB, db -> {
+            engine.setNeedleDb(db);
+        }));
 
         JButton bypass = new JButton("Bypass: off");
         bypass.setAlignmentX(Component.LEFT_ALIGNMENT);

@@ -1,15 +1,26 @@
 package audiolab;
 
 /**
- * A short needle drop built from the tone, noise, and surface-noise blocks.
- * The buffer is a thump plus a crackle burst, faded out so the chain's own surface noise
- * can take over. Rendering allocates. {@link #mix} does not: the audio thread copies from the buffer.
+ * A short, gentle needle drop: a dull thump and a soft low-passed click.
+ * The lead-in groove after this is the chain's own surface noise on silence, not a baked-in crackle.
+ * The thump rises on a raised cosine so the first sample is zero.
+ * Rendering allocates. {@link #mix} does not: the audio thread copies from the buffer.
  */
 public final class NeedleDrop {
-    public static final double THUMP_SECONDS = 0.09;
-    public static final double BURST_SECONDS = 0.45;
-    public static final double THUMP_HZ = 55.0;
-    private static final double CLICK_SECONDS = 0.008;
+    public static final double THUMP_SECONDS = 0.25;
+    public static final double THUMP_HZ = 35.0;
+    public static final double CLICK_HZ = 2_500.0;
+    public static final double ATTACK_SECONDS = 0.004;
+    /** {@code 0} dB is the rendered level. The window slider uses this range. */
+    public static final double MIN_DB = -24.0;
+    public static final double MAX_DB = 12.0;
+    /** Lower than the old full-scale 0.8 thump. */
+    static final float THUMP_LEVEL = 0.32f;
+    /** About a quarter of the old unfiltered 0.55 click. */
+    static final float CLICK_LEVEL = 0.55f / 4.0f;
+    private static final double CLICK_SECONDS = 0.015;
+    private static final double THUMP_DECAY_SECONDS = 0.08;
+    private static final double CLICK_DECAY_SECONDS = 0.008;
 
     private NeedleDrop() {
     }
@@ -18,44 +29,61 @@ public final class NeedleDrop {
         if (format == null) {
             throw new IllegalArgumentException("format");
         }
-        long frames = Math.round(format.sampleRate() * (THUMP_SECONDS + BURST_SECONDS));
-        if (frames <= 0L || frames > Integer.MAX_VALUE) {
-            throw new IllegalArgumentException("needle drop is too long");
-        }
-        return (int) frames;
+        return framesFor(format, THUMP_SECONDS);
     }
 
     public static float[] render(AudioFormat format) {
         int frames = frameCount(format);
         int channels = format.channels();
         float[] rendered = new float[format.sampleCount(frames)];
-        int thumpFrames = framesFor(format, THUMP_SECONDS);
-        if (thumpFrames > frames) {
-            thumpFrames = frames;
-        }
-        if (thumpFrames > 0) {
-            float[] tone = new float[format.sampleCount(thumpFrames)];
-            int got = new ToneSource(format, THUMP_HZ, 0.8f, thumpFrames).read(tone);
-            if (got > 0) {
-                System.arraycopy(tone, 0, rendered, 0, got * channels);
-                decay(rendered, got, channels, format.sampleRate(), 0.025);
-            }
+        float[] tone = new float[rendered.length];
+        int got = new ToneSource(format, THUMP_HZ, THUMP_LEVEL, frames).read(tone);
+        if (got != frames) {
+            throw new IllegalStateException("needle thump");
         }
         int clickFrames = framesFor(format, CLICK_SECONDS);
         if (clickFrames > frames) {
             clickFrames = frames;
         }
+        float[] click = new float[format.sampleCount(clickFrames)];
         if (clickFrames > 0) {
-            float[] click = new float[format.sampleCount(clickFrames)];
-            int got = new NoiseSource(format, 0.55f, 11L, clickFrames).read(click);
-            for (int i = 0; i < got * channels; i++) {
-                rendered[i] = rendered[i] + click[i];
+            int noise = new NoiseSource(format, CLICK_LEVEL, 11L, clickFrames).read(click);
+            lowPass(click, noise, channels, format.sampleRate());
+        }
+        int attackFrames = framesFor(format, ATTACK_SECONDS);
+        if (attackFrames < 1) {
+            attackFrames = 1;
+        }
+        double thumpTau = format.sampleRate() * THUMP_DECAY_SECONDS;
+        double clickTau = format.sampleRate() * CLICK_DECAY_SECONDS;
+        int index = 0;
+        for (int frame = 0; frame < frames; frame++) {
+            float window = attack(frame, attackFrames);
+            float thumpGain = window * (float) Math.exp(-frame / thumpTau);
+            float clickGain = 0f;
+            if (frame < clickFrames) {
+                clickGain = window * (float) Math.exp(-frame / clickTau);
+            }
+            for (int channel = 0; channel < channels; channel++) {
+                float sample = tone[index] * thumpGain;
+                if (frame < clickFrames) {
+                    sample = sample + (click[index] * clickGain);
+                }
+                rendered[index] = sample;
+                index++;
             }
         }
-        VinylSurfaceNoise surface = new VinylSurfaceNoise(format, 3L, 0.04, 0.85, 70.0, false, 0.0);
-        surface.process(rendered, frames);
-        decay(rendered, frames, channels, format.sampleRate(), 0.12);
         return rendered;
+    }
+
+    /**
+     * Linear gain for the needle slider. {@code 0} dB is {@code 1}.
+     */
+    public static double dbToGain(double db) {
+        if (!Double.isFinite(db) || db < MIN_DB || db > MAX_DB) {
+            throw new IllegalArgumentException("needle dB must be in [" + MIN_DB + ", " + MAX_DB + "]");
+        }
+        return Math.pow(10.0, db / 20.0);
     }
 
     /**
@@ -95,26 +123,34 @@ public final class NeedleDrop {
         return next;
     }
 
+    private static void lowPass(float[] click, int frames, int channels, int sampleRate) {
+        Biquad[] lows = new Biquad[channels];
+        for (int channel = 0; channel < channels; channel++) {
+            lows[channel] = new Biquad();
+            lows[channel].setLowPass(sampleRate, CLICK_HZ, VinylFrequencyResponse.BUTTERWORTH_Q);
+        }
+        int index = 0;
+        for (int frame = 0; frame < frames; frame++) {
+            for (int channel = 0; channel < channels; channel++) {
+                click[index] = lows[channel].process(click[index]);
+                index++;
+            }
+        }
+    }
+
+    private static float attack(int frame, int attackFrames) {
+        if (frame >= attackFrames) {
+            return 1f;
+        }
+        double turn = Math.PI * frame / attackFrames;
+        return (float) (0.5 * (1.0 - Math.cos(turn)));
+    }
+
     private static int framesFor(AudioFormat format, double seconds) {
         long frames = Math.round(format.sampleRate() * seconds);
         if (frames < 0L || frames > Integer.MAX_VALUE) {
             throw new IllegalArgumentException("needle drop is too long");
         }
         return (int) frames;
-    }
-
-    private static void decay(float[] buffer, int frames, int channels, int sampleRate, double seconds) {
-        double tau = sampleRate * seconds;
-        if (tau < 1.0) {
-            tau = 1.0;
-        }
-        int index = 0;
-        for (int frame = 0; frame < frames; frame++) {
-            float gain = (float) Math.exp(-frame / tau);
-            for (int channel = 0; channel < channels; channel++) {
-                buffer[index] = buffer[index] * gain;
-                index++;
-            }
-        }
     }
 }

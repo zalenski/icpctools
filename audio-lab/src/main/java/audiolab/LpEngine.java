@@ -23,6 +23,7 @@ public final class LpEngine implements Runnable {
     private final SinkFactory sinks;
     private final AtomicReference<String> outputName;
     private final float[] needle;
+    private final SmoothedParameter needleGain;
     private final int blockFrames;
     private final AtomicBoolean armNeedle = new AtomicBoolean();
     private final CountDownLatch started = new CountDownLatch(1);
@@ -62,7 +63,16 @@ public final class LpEngine implements Runnable {
         this.sinks = sinks;
         this.outputName = new AtomicReference<>(outputName);
         this.needle = needle;
+        this.needleGain = new SmoothedParameter(1.0, format.sampleRate(), VinylFrequencyResponse.DEFAULT_SMOOTHING_SECONDS);
         this.blockFrames = blockFrames;
+    }
+
+    /**
+     * Level of the rendered needle drop. {@code 0} dB is the new default.
+     * Safe to call from the window thread.
+     */
+    public void setNeedleDb(double db) {
+        needleGain.setTarget(NeedleDrop.dbToGain(db));
     }
 
     public void armNeedle() {
@@ -173,7 +183,17 @@ public final class LpEngine implements Runnable {
                     continue;
                 }
                 if (needleAt >= 0) {
-                    needleAt = NeedleDrop.mix(block, frames, format.channels(), needle, needleAt);
+                    int channels = format.channels();
+                    int start = needleAt;
+                    needleAt = NeedleDrop.mix(block, frames, channels, needle, start);
+                    int copied = copiedFrames(start, needleAt, frames, needle.length / channels);
+                    if (copied > 0) {
+                        float gain = (float) needleGain.skip(copied);
+                        int count = copied * channels;
+                        for (int i = 0; i < count; i++) {
+                            block[i] = block[i] * gain;
+                        }
+                    }
                 }
                 chain.process(block, frames);
                 sink.write(block, frames);
@@ -187,6 +207,22 @@ public final class LpEngine implements Runnable {
             closeQuietly(sink);
             closeQuietly(source);
         }
+    }
+
+    private static int copiedFrames(int start, int next, int blockFrames, int needleFrames) {
+        int copied;
+        if (next < 0) {
+            copied = needleFrames - start;
+        } else {
+            copied = next - start;
+        }
+        if (copied > blockFrames) {
+            copied = blockFrames;
+        }
+        if (copied < 0) {
+            copied = 0;
+        }
+        return copied;
     }
 
     private static String message(Throwable ex) {

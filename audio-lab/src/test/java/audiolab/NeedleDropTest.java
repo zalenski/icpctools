@@ -1,6 +1,7 @@
 package audiolab;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
@@ -9,19 +10,34 @@ import org.junit.jupiter.api.Timeout;
 @Timeout(10)
 public class NeedleDropTest {
     @Test
-    public void renderFadesTheThumpAndCrackle() {
+    public void renderRisesGentlyAndStaysDull() {
         AudioFormat format = AudioFormat.DEFAULT;
         float[] rendered = NeedleDrop.render(format);
         int frames = NeedleDrop.frameCount(format);
+        int channels = format.channels();
         assertEquals(format.sampleCount(frames), rendered.length);
-        int window = format.sampleRate() / 20;
-        double head = meanAbs(rendered, 0, window, format.channels());
-        double tail = meanAbs(rendered, frames - window, window, format.channels());
-        assertTrue(head > 0.05, "thump was silent");
-        assertTrue(head > tail * 5.0, "needle drop did not fade");
+        assertEquals(0.0f, rendered[0], 0.0f);
+        assertEquals(0.0f, rendered[1], 0.0f);
+        float firstStep = Math.abs(rendered[channels] - rendered[0]);
+        float peak = 0.0f;
         for (int i = 0; i < rendered.length; i++) {
             assertTrue(Float.isFinite(rendered[i]));
+            float abs = Math.abs(rendered[i]);
+            if (abs > peak) {
+                peak = abs;
+            }
         }
+        assertTrue(peak > 0.05f, "thump was silent");
+        assertTrue(peak < 0.55f, "needle drop is still too loud");
+        assertTrue(firstStep < peak * 0.05f, "onset stepped");
+        int window = format.sampleRate() / 20;
+        double head = meanAbs(rendered, 0, window, channels);
+        double tail = meanAbs(rendered, frames - window, window, channels);
+        assertTrue(head > tail * 3.0, "needle drop did not fade");
+        assertTrue(lowBandShare(rendered, channels, format.sampleRate()) > 0.85, "click is too bright");
+        assertEquals(1.0, NeedleDrop.dbToGain(0.0), 1.0e-12);
+        assertEquals(Math.pow(10.0, -24.0 / 20.0), NeedleDrop.dbToGain(NeedleDrop.MIN_DB), 1.0e-12);
+        assertEquals(Math.pow(10.0, 12.0 / 20.0), NeedleDrop.dbToGain(NeedleDrop.MAX_DB), 1.0e-9);
     }
 
     @Test
@@ -38,6 +54,38 @@ public class NeedleDropTest {
         assertEquals(0.7f, block[2], 0f);
         assertEquals(0.7f, block[3], 0f);
         assertEquals(0.1f, block[4], 0f);
+        assertThrows(IllegalArgumentException.class, () -> {
+            NeedleDrop.dbToGain(13.0);
+        });
+        assertThrows(IllegalArgumentException.class, () -> {
+            NeedleDrop.dbToGain(-25.0);
+        });
+    }
+
+    /**
+     * Share of the left-channel energy at or below 3 kHz.
+     */
+    private static double lowBandShare(float[] rendered, int channels, int sampleRate) {
+        int size = 2048;
+        double[] real = new double[size];
+        double[] imag = new double[size];
+        for (int i = 0; i < size; i++) {
+            double window = 0.5 - (0.5 * Math.cos((2.0 * Math.PI * i) / (size - 1)));
+            real[i] = rendered[i * channels] * window;
+        }
+        new Fft(size).forward(real, imag);
+        double low = 0.0;
+        double high = 0.0;
+        for (int bin = 1; bin < size / 2; bin++) {
+            double power = (real[bin] * real[bin]) + (imag[bin] * imag[bin]);
+            double hz = bin * (sampleRate / (double) size);
+            if (hz <= 3_000.0) {
+                low += power;
+            } else {
+                high += power;
+            }
+        }
+        return low / (low + high);
     }
 
     private static double meanAbs(float[] buffer, int frame, int frames, int channels) {
