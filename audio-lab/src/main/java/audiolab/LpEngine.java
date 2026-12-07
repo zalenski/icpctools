@@ -29,6 +29,7 @@ public final class LpEngine implements Runnable {
     private final CountDownLatch started = new CountDownLatch(1);
     private volatile boolean running = true;
     private volatile boolean ready;
+    private volatile boolean inputSilent;
     private volatile String status = "starting";
     private volatile Throwable failure;
 
@@ -82,6 +83,14 @@ public final class LpEngine implements Runnable {
 
     public void armNeedle() {
         armNeedle.set(true);
+    }
+
+    /**
+     * When set, captured audio is replaced with silence before the chain runs.
+     * Effects such as surface noise still process that silence. Safe from the window thread.
+     */
+    public void setInputSilent(boolean silent) {
+        inputSilent = silent;
     }
 
     public void setOutput(String name) {
@@ -186,6 +195,12 @@ public final class LpEngine implements Runnable {
                 }
                 if (frames == 0) {
                     continue;
+                }
+                if (inputSilent) {
+                    int count = frames * format.channels();
+                    for (int i = 0; i < count; i++) {
+                        block[i] = 0f;
+                    }
                 }
                 float needleLevel = (float) needleGain.skip(frames);
                 if (needleAt >= 0) {

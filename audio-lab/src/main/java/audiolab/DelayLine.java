@@ -7,8 +7,9 @@ import java.util.concurrent.atomic.AtomicInteger;
  * The default is {@link #DEFAULT_SECONDS}, long enough that a side change detected
  * from now-playing can be silenced before those samples reach the speakers.
  * Until the line is full, the block is silence. {@link #flush()} drops what is
- * buffered. The audio thread applies that on the next {@link #process(float[], int)},
- * which does not allocate.
+ * buffered. {@link #silenceNewest(int)} zeroes only the newest frames, so older
+ * audio still plays out. The audio thread applies both on the next
+ * {@link #process(float[], int)}, which does not allocate.
  */
 public final class DelayLine implements Processor {
     /**
@@ -20,7 +21,10 @@ public final class DelayLine implements Processor {
     private final AudioFormat format;
     private final int delayFrames;
     private final float[] line;
+    private static final int NO_SILENCE = -1;
+
     private final AtomicInteger flush = new AtomicInteger();
+    private final AtomicInteger silenceNewest = new AtomicInteger(NO_SILENCE);
     private int writeFrame;
     private int filled;
     private int appliedFlush;
@@ -60,6 +64,18 @@ public final class DelayLine implements Processor {
         flush.incrementAndGet();
     }
 
+    /**
+     * Zeroes the newest {@code frames} that are buffered and have not played yet.
+     * Older frames stay. A count past the buffered audio clears the whole line.
+     * Safe to call while {@link #process(float[], int)} runs. The audio thread applies it.
+     */
+    public void silenceNewest(int frames) {
+        if (frames < 0) {
+            throw new IllegalArgumentException("frames");
+        }
+        silenceNewest.set(frames);
+    }
+
     @Override
     public void process(float[] buffer, int frames) {
         if (buffer == null) {
@@ -81,6 +97,10 @@ public final class DelayLine implements Processor {
             writeFrame = 0;
             filled = 0;
             appliedFlush = requested;
+        }
+        int newest = silenceNewest.getAndSet(NO_SILENCE);
+        if (newest != NO_SILENCE) {
+            zeroNewest(newest);
         }
         if (frames == 0) {
             return;
@@ -106,6 +126,28 @@ public final class DelayLine implements Processor {
                 writeFrame = 0;
             }
             index += channels;
+        }
+    }
+
+    /**
+     * The newest buffered frame sits just behind {@code writeFrame}.
+     * Walking backward from there stays inside audio that has not played.
+     */
+    private void zeroNewest(int frames) {
+        int count = frames;
+        if (count > filled) {
+            count = filled;
+        }
+        int channels = format.channels();
+        for (int i = 0; i < count; i++) {
+            int frame = writeFrame - 1 - i;
+            if (frame < 0) {
+                frame += delayFrames;
+            }
+            int base = frame * channels;
+            for (int channel = 0; channel < channels; channel++) {
+                line[base + channel] = 0f;
+            }
         }
     }
 }

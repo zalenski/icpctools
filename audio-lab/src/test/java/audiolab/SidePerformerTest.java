@@ -39,20 +39,39 @@ public class SidePerformerTest {
     }
 
     @Test
-    public void cutSilencesBeforeThePauseAndSeeksToZero() {
+    public void changeAlbumTrimsThenWaitsAndLifts() throws InterruptedException {
         List<String> events = new ArrayList<>();
+        long[] slept = new long[1];
         double[] sought = new double[1];
         sought[0] = -1.0;
-        new SidePerformer().cut(media(events), seconds -> {
+        new SidePerformer().changeAlbum(media(events), nanos -> {
+            events.add("sleep");
+            slept[0] = nanos;
+        }, 1.5, seconds -> {
             events.add("seek");
             sought[0] = seconds;
         }, () -> {
-            events.add("silence");
+            events.add("boundary");
         }, () -> {
             events.add("lift");
         });
-        assertEquals(List.of("silence", "pause", "seek", "lift"), events);
+        assertEquals(List.of("boundary", "pause", "seek", "sleep", "lift"), events);
+        assertEquals(1_500_000_000L, slept[0]);
         assertEquals(0.0, sought[0], 0.0);
+    }
+
+    @Test
+    public void albumBoundaryAddsHalfTheRoundTripAndAMargin() {
+        long trip = 100_000_000L;
+        double seconds = SidePerformer.albumSeconds(0.08, trip);
+        assertEquals(0.08 + 0.05 + SidePerformer.ALBUM_MARGIN_SECONDS, seconds, 1.0e-12);
+        AudioFormat format = new AudioFormat(48_000, 2);
+        assertEquals(Math.round(48_000.0 * seconds), SidePerformer.albumFrames(format, 0.08, trip));
+        assertEquals(SidePerformer.ALBUM_MARGIN_SECONDS, SidePerformer.albumSeconds(null, -1L), 1.0e-12);
+        assertEquals(SidePerformer.ALBUM_MARGIN_SECONDS, SidePerformer.albumSeconds(-2.0, 0L), 1.0e-12);
+        assertThrows(IllegalArgumentException.class, () -> {
+            SidePerformer.albumFrames(null, 0.1, trip);
+        });
     }
 
     @Test
@@ -78,15 +97,17 @@ public class SidePerformerTest {
                 return NowPlaying.none();
             }
         };
-        new SidePerformer().cut(failing, seconds -> {
+        new SidePerformer().changeAlbum(failing, nanos -> {
+            events.add("sleep");
+        }, 0.4, seconds -> {
             events.add("seek");
             throw new IllegalStateException("no seek");
         }, () -> {
-            events.add("silence");
+            events.add("boundary");
         }, () -> {
             events.add("lift");
         });
-        assertEquals(List.of("silence", "pause", "seek", "lift"), events);
+        assertEquals(List.of("boundary", "pause", "seek", "sleep", "lift"), events);
         events.clear();
         new SidePerformer().endSide(failing, nanos -> {
             events.add("sleep");
@@ -105,8 +126,15 @@ public class SidePerformerTest {
             });
         });
         assertThrows(IllegalArgumentException.class, () -> {
-            performer.cut(null, seconds -> {
+            performer.changeAlbum(null, nanos -> {
+            }, 1.0, seconds -> {
             }, () -> {
+            }, () -> {
+            });
+        });
+        assertThrows(IllegalArgumentException.class, () -> {
+            performer.changeAlbum(media(new ArrayList<>()), nanos -> {
+            }, 1.0, null, () -> {
             }, () -> {
             });
         });

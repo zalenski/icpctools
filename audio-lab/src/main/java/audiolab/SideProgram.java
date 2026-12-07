@@ -4,7 +4,7 @@ package audiolab;
  * When to end a side, and how fast to ask now-playing again.
  * The side keeps playing after {@link SideTimer#expired()} until the current track is
  * within {@link #PAUSE_LEAD_SECONDS} of its predicted end. A track change onto a
- * different album cuts immediately, and so does a track change after the side has
+ * different album runs out like a side end, and so does a track change after the side has
  * already run out. {@link #decide} is safe to call from another thread than {@link #reset}.
  */
 public final class SideProgram {
@@ -22,7 +22,7 @@ public final class SideProgram {
         NONE,
         /** Pause, let the needle-down delay finish, then lift. */
         END_SIDE,
-        /** Silence now, pause, seek back to the start, and lift. */
+        /** Clear the new album from the delay, run out on silence, then lift like a side end. */
         CUT
     }
 

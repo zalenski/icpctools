@@ -45,6 +45,46 @@ public class DelayLineTest {
     }
 
     @Test
+    public void silenceNewestClearsOnlyTheUnreadTail() {
+        AudioFormat format = new AudioFormat(10, 1);
+        DelayLine delay = new DelayLine(format, 0.4);
+        float[] fill = new float[] {1f, 2f, 3f, 4f};
+        delay.process(fill, 4);
+        delay.silenceNewest(2);
+        float[] next = new float[] {9f, 9f, 9f, 9f};
+        delay.process(next, 4);
+        assertEquals(1f, next[0], 0f);
+        assertEquals(2f, next[1], 0f);
+        assertEquals(0f, next[2], 0f);
+        assertEquals(0f, next[3], 0f);
+        float[] after = new float[] {0f, 0f, 0f, 0f};
+        delay.process(after, 4);
+        assertEquals(9f, after[0], 0f);
+        assertEquals(9f, after[1], 0f);
+        assertEquals(9f, after[2], 0f);
+        assertEquals(9f, after[3], 0f);
+    }
+
+    @Test
+    public void silenceNewestLargerThanTheBufferClearsEverythingBuffered() {
+        AudioFormat format = new AudioFormat(10, 2);
+        DelayLine delay = new DelayLine(format, 0.3);
+        float[] fill = new float[] {0.4f, -0.4f, 0.2f, -0.2f};
+        delay.process(fill, 2);
+        delay.silenceNewest(100);
+        float[] rest = new float[] {0.7f, 0.7f};
+        delay.process(rest, 1);
+        float[] played = new float[] {0f, 0f, 0f, 0f, 0f, 0f};
+        delay.process(played, 3);
+        assertEquals(0f, played[0], 0f);
+        assertEquals(0f, played[1], 0f);
+        assertEquals(0f, played[2], 0f);
+        assertEquals(0f, played[3], 0f);
+        assertEquals(0.7f, played[4], 0f);
+        assertEquals(0.7f, played[5], 0f);
+    }
+
+    @Test
     public void defaultDelayIsTwoTenthsOfASecond() {
         DelayLine delay = new DelayLine(AudioFormat.DEFAULT);
         assertEquals(Math.round(AudioFormat.DEFAULT_SAMPLE_RATE * DelayLine.DEFAULT_SECONDS), delay.delayFrames());
@@ -65,6 +105,9 @@ public class DelayLineTest {
         });
         assertThrows(IllegalArgumentException.class, () -> {
             delay.process(new float[1], 2);
+        });
+        assertThrows(IllegalArgumentException.class, () -> {
+            delay.silenceNewest(-1);
         });
     }
 }

@@ -375,6 +375,7 @@ public final class LpPlayerUi {
                             sideTimer.reset();
                             program.reset();
                             sideGeneration.incrementAndGet();
+                            engine.setInputSilent(false);
                             effects.gate.setDown(true);
                             engine.armNeedle();
                         }
@@ -480,15 +481,34 @@ public final class LpPlayerUi {
                     SwingUtilities.invokeLater(() -> {
                         message.setText("Album changed");
                     });
-                    performer.cut(media, nowPlaying, () -> {
-                        if (sideGeneration.get() == generation) {
-                            raise.run();
-                        }
-                    }, () -> {
-                        if (sideGeneration.get() == generation) {
-                            raise.run();
-                        }
-                    });
+                    Double elapsed = shown.positionSeconds();
+                    long trip = nowPlaying.lastRoundTripNanos();
+                    int clear = SidePerformer.albumFrames(
+                            new AudioFormat(options.sampleRate, AudioFormat.DEFAULT_CHANNELS),
+                            elapsed,
+                            trip);
+                    try {
+                        performer.changeAlbum(
+                                media,
+                                new SystemClock(),
+                                needleWait.get().doubleValue(),
+                                nowPlaying,
+                                () -> {
+                                    if (sideGeneration.get() != generation) {
+                                        return;
+                                    }
+                                    effects.delay.silenceNewest(clear);
+                                    engine.setInputSilent(true);
+                                },
+                                () -> {
+                                    if (sideGeneration.get() == generation) {
+                                        raise.run();
+                                    }
+                                });
+                    } catch (InterruptedException ex) {
+                        Thread.currentThread().interrupt();
+                        return;
+                    }
                 }
                 long pause = SideProgram.pollNanos(down, remaining);
                 try {

@@ -40,6 +40,13 @@ public final class NowPlayingCliControl implements MediaControl, TrackSeek {
     }
 
     /**
+     * Nanoseconds for the most recent {@code nowplaying-cli} call, or {@code -1} before the first one.
+     */
+    public long lastRoundTripNanos() {
+        return lastRoundTripNanos;
+    }
+
+    /**
      * Milliseconds for the most recent {@code nowplaying-cli} call, or {@code -1} before the first one.
      */
     public long lastRoundTripMillis() {

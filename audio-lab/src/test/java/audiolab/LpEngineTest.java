@@ -39,6 +39,28 @@ public class LpEngineTest {
     }
 
     @Test
+    public void silentInputDropsTheSourceAndKeepsTheChain() {
+        AudioFormat format = new AudioFormat(8_000, 1);
+        List<float[]> written = new ArrayList<>();
+        LpEngine engine = new LpEngine(
+                new FiniteSource(format, 4, 0.5f),
+                (buffer, frames) -> {
+                    for (int i = 0; i < frames; i++) {
+                        buffer[i] = buffer[i] + 0.1f;
+                    }
+                },
+                name -> new MemorySink(format, written),
+                "Speakers",
+                new float[] {0f, 0f, 0f, 0f},
+                4);
+        engine.setInputSilent(true);
+        engine.run();
+        assertEquals(1, written.size());
+        assertEquals(0.1f, written.get(0)[0], 0f);
+        assertEquals(0.1f, written.get(0)[3], 0f);
+    }
+
+    @Test
     public void outputSwitchOpensTheNewDevice() {
         AudioFormat format = new AudioFormat(8_000, 1);
         AtomicReference<LpEngine> engine = new AtomicReference<>();
