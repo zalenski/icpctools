@@ -14,8 +14,8 @@ public class SideProgramTest {
         NowPlaying early = track("One", "Album", 10.0, 180.0);
         assertEquals(SideProgram.Action.NONE, program.decide(true, early, false, 0.4));
         assertEquals(SideProgram.Action.NONE, program.decide(true, early, true, 10.0));
-        assertEquals(SideProgram.Action.NONE, program.decide(true, early, true, 0.5001));
-        assertEquals(SideProgram.Action.END_SIDE, program.decide(true, early, true, 0.5));
+        assertEquals(SideProgram.Action.NONE, program.decide(true, early, true, SideProgram.PAUSE_LEAD_SECONDS + 0.0001));
+        assertEquals(SideProgram.Action.END_SIDE, program.decide(true, early, true, SideProgram.PAUSE_LEAD_SECONDS));
         assertEquals(SideProgram.Action.NONE, program.decide(true, early, true, 0.1));
     }
 

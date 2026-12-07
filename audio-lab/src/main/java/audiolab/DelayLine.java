@@ -11,7 +11,11 @@ import java.util.concurrent.atomic.AtomicInteger;
  * which does not allocate.
  */
 public final class DelayLine implements Processor {
-    public static final double DEFAULT_SECONDS = 0.3;
+    /**
+     * 0.2 s. With {@link SideProgram#PAUSE_LEAD_SECONDS}, this covers a 176 ms
+     * {@code nowplaying-cli} round trip plus one 50 ms poll.
+     */
+    public static final double DEFAULT_SECONDS = 0.2;
 
     private final AudioFormat format;
     private final int delayFrames;

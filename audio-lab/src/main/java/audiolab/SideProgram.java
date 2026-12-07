@@ -8,8 +8,11 @@ package audiolab;
  * already run out. {@link #decide} is safe to call from another thread than {@link #reset}.
  */
 public final class SideProgram {
-    /** Pause this long before the predicted end, once the side length has passed. */
-    public static final double PAUSE_LEAD_SECONDS = 0.5;
+    /**
+     * Pause this long before the predicted end, once the side length has passed.
+     * 50 ms. The 0.2 s delay covers the rest of a 176 ms round trip plus a 50 ms poll gap.
+     */
+    public static final double PAUSE_LEAD_SECONDS = 0.05;
     /** Poll quickly during the last second, when the track or the album is about to change. */
     public static final double FAST_WINDOW_SECONDS = 1.0;
     public static final long SLOW_POLL_NANOS = 1_000_000_000L;

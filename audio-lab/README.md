@@ -91,7 +91,7 @@ JDK 17 or newer. From `audio-lab`:
 
 `./gradlew run` plays 440 Hz at amplitude 0.2 for 3 seconds on the default output. `--list` prints mixer names with `playback` and `capture` counts; pass one of those names to `--output` or `--input-name`. Quote a name that contains spaces, and prefer the `=` form so the whole name stays one argument.
 
-The Mac window is a separate task. Leave the system output on the speakers. The window remembers that device, switches the system output to BlackHole 2ch, and restores it when the window closes or on Ctrl-C. It stays silent until Needle drop, and Lift needle silences it again. A side ends after about 20 minutes, or 4.5 minutes with Single (45), which also switches the scratch to 45 rpm. The chain delays the speakers by 0.3 seconds. Checkboxes choose the vinyl effects, which start with the needle. Bypass, play/pause, and now playing are in the window. The setup and the Homebrew installs are in [MAC-SETUP.md](MAC-SETUP.md).
+The Mac window is a separate task. Leave the system output on the speakers. The window remembers that device, switches the system output to BlackHole 2ch, and restores it when the window closes or on Ctrl-C. It stays silent until Needle drop, and Lift needle silences it again. A side ends after about 20 minutes, or 4.5 minutes with Single (45), which also switches the scratch to 45 rpm. The chain delays the speakers by 0.2 seconds. Checkboxes choose the vinyl effects, which start with the needle. Bypass, play/pause, and now playing are in the window. The setup and the Homebrew installs are in [MAC-SETUP.md](MAC-SETUP.md).
 
 ```bash
 ./gradlew runPlayer

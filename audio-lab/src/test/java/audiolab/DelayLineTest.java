@@ -45,10 +45,10 @@ public class DelayLineTest {
     }
 
     @Test
-    public void defaultDelayIsThreeTenthsOfASecond() {
+    public void defaultDelayIsTwoTenthsOfASecond() {
         DelayLine delay = new DelayLine(AudioFormat.DEFAULT);
         assertEquals(Math.round(AudioFormat.DEFAULT_SAMPLE_RATE * DelayLine.DEFAULT_SECONDS), delay.delayFrames());
-        assertEquals(0.3, DelayLine.DEFAULT_SECONDS, 0.0);
+        assertEquals(0.2, DelayLine.DEFAULT_SECONDS, 0.0);
     }
 
     @Test
