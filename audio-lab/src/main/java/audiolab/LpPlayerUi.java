@@ -277,6 +277,7 @@ public final class LpPlayerUi {
 
         panel.add(effectBox("Declip", false, effects.declipper::setBypassed));
         panel.add(effectBox("De-ess", false, effects.deesser::setBypassed));
+        panel.add(effectBox("Transients", false, effects.transients::setBypassed));
         panel.add(effectBox("Frequency response", true, effects.eq::setBypassed));
         panel.add(effectBox("Mono bass", true, effects.bass::setBypassed));
         panel.add(effectBox("Saturation", true, effects.sat::setBypassed));
@@ -327,6 +328,9 @@ public final class LpPlayerUi {
         JLabel volumeLabel = new JLabel(SystemOutputVolume.text(effects.volume.volume()));
         volumeLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
         panel.add(volumeLabel);
+        JLabel crestLabel = new JLabel(CrestMeter.text(effects.crest.crestDb()));
+        crestLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
+        panel.add(crestLabel);
         JLabel message = new JLabel(" ");
         message.setAlignmentX(Component.LEFT_ALIGNMENT);
         panel.add(message);
@@ -528,6 +532,7 @@ public final class LpPlayerUi {
             if (text != null) {
                 status.setText(text);
             }
+            crestLabel.setText(CrestMeter.text(effects.crest.crestDb()));
         });
         timer.start();
         if (volumeError != null) {
@@ -660,11 +665,16 @@ public final class LpPlayerUi {
         feedback.setEarlyDetection(false);
         Declipper declipper = new Declipper(format);
         DeEsser deesser = new DeEsser(format);
+        TransientShaper transients = new TransientShaper(format);
+        CrestMeter crest = new CrestMeter(format);
         ProcessorChain chain = new ProcessorChain(eq, bass, saturation, noise, wow);
         DelayLine delay = new DelayLine(format);
-        VolumeCompensation volume = new VolumeCompensation(format, new ProcessorChain(declipper, feedback, deesser, chain, delay));
+        VolumeCompensation volume = new VolumeCompensation(
+                format,
+                new ProcessorChain(declipper, feedback, deesser, transients, chain, delay, crest));
         NeedleGate gate = new NeedleGate(format, volume);
-        return new Effects(eq, bass, saturation, noise, wow, feedback, declipper, deesser, chain, gate, delay, volume);
+        return new Effects(
+                eq, bass, saturation, noise, wow, feedback, declipper, deesser, transients, crest, chain, gate, delay, volume);
     }
 
     private static String escape(String text) {
@@ -751,6 +761,8 @@ public final class LpPlayerUi {
         final FeedbackSuppressor feedback;
         final Declipper declipper;
         final DeEsser deesser;
+        final TransientShaper transients;
+        final CrestMeter crest;
         final ProcessorChain chain;
         final NeedleGate gate;
         final DelayLine delay;
@@ -765,6 +777,8 @@ public final class LpPlayerUi {
                 FeedbackSuppressor feedback,
                 Declipper declipper,
                 DeEsser deesser,
+                TransientShaper transients,
+                CrestMeter crest,
                 ProcessorChain chain,
                 NeedleGate gate,
                 DelayLine delay,
@@ -777,6 +791,8 @@ public final class LpPlayerUi {
             this.feedback = feedback;
             this.declipper = declipper;
             this.deesser = deesser;
+            this.transients = transients;
+            this.crest = crest;
             this.chain = chain;
             this.gate = gate;
             this.delay = delay;
