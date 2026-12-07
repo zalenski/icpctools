@@ -115,6 +115,8 @@ public final class LpPlayerUi {
                 selected,
                 NeedleDrop.render(format),
                 BLOCK_FRAMES);
+        effects.gate.follow(engine.needleLevel());
+        effects.gate.afterLift(effects.delay::flush);
         Thread audio = new Thread(engine, "audio-lab-player");
         audio.start();
         boolean ready;
@@ -352,7 +354,6 @@ public final class LpPlayerUi {
                 dropCancelled.set(true);
                 effects.gate.setDown(false);
             }
-            effects.delay.flush();
             Thread running = dropThread.get();
             if (running != null) {
                 running.interrupt();

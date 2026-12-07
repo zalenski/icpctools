@@ -35,6 +35,24 @@ public class NeedleDropTest {
         double tail = meanAbs(rendered, frames - window, window, channels);
         assertTrue(head > tail * 3.0, "needle drop did not fade");
         assertTrue(lowBandShare(rendered, channels, format.sampleRate()) > 0.85, "click is too bright");
+        float[] lift = NeedleDrop.renderLift(format);
+        int liftFrames = NeedleDrop.liftFrameCount(format);
+        assertEquals(format.sampleCount(liftFrames), lift.length);
+        assertEquals(0.0f, lift[0], 0.0f);
+        assertEquals(0.0f, lift[1], 0.0f);
+        float liftStep = Math.abs(lift[channels] - lift[0]);
+        float liftPeak = 0.0f;
+        for (int i = 0; i < lift.length; i++) {
+            assertTrue(Float.isFinite(lift[i]));
+            float abs = Math.abs(lift[i]);
+            if (abs > liftPeak) {
+                liftPeak = abs;
+            }
+        }
+        assertTrue(liftPeak > 0.02f, "lift was silent");
+        assertTrue(liftPeak < peak, "lift should be softer than the drop");
+        assertTrue(liftStep < liftPeak * 0.05f, "lift onset stepped");
+        assertTrue(lowBandShare(lift, channels, format.sampleRate()) > 0.85, "lift click is too bright");
         assertEquals(1.0, NeedleDrop.dbToGain(0.0), 1.0e-12);
         assertEquals(Math.pow(10.0, -24.0 / 20.0), NeedleDrop.dbToGain(NeedleDrop.MIN_DB), 1.0e-12);
         assertEquals(Math.pow(10.0, 12.0 / 20.0), NeedleDrop.dbToGain(NeedleDrop.MAX_DB), 1.0e-9);

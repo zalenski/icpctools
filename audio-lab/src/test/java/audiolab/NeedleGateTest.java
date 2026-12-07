@@ -30,7 +30,7 @@ public class NeedleGateTest {
     }
 
     @Test
-    public void needleDownRunsTheChainAndLiftSilencesAgain() {
+    public void needleDownRunsTheChainAndLiftDoesNotCut() {
         int[] calls = new int[1];
         NeedleGate gate = new NeedleGate(new AudioFormat(48_000, 1), (buffer, frames) -> {
             calls[0]++;
@@ -46,9 +46,64 @@ public class NeedleGateTest {
         gate.setDown(false);
         block[0] = 0.2f;
         gate.process(block, 1);
-        assertEquals(1, calls[0]);
-        assertEquals(0f, block[0], 0f);
+        assertEquals(2, calls[0]);
+        assertEquals(0.4f, block[0], 1.0e-5f);
         assertEquals(0.9f, block[1], 0f);
+    }
+
+    @Test
+    public void liftFadesToSilenceWithoutAStep() {
+        AudioFormat format = new AudioFormat(48_000, 1);
+        int[] calls = new int[1];
+        int[] settled = new int[1];
+        NeedleGate gate = new NeedleGate(format, (buffer, frames) -> {
+            calls[0]++;
+            for (int i = 0; i < frames; i++) {
+                buffer[i] = 0.5f;
+            }
+        });
+        gate.follow(new SmoothedParameter(0.5, format.sampleRate(), 0.0));
+        gate.afterLift(() -> {
+            settled[0]++;
+        });
+        float[] lift = NeedleDrop.renderLift(format);
+        int fade = (int) Math.round(format.sampleRate() * NeedleGate.FADE_SECONDS);
+        int liftFrames = NeedleDrop.liftFrameCount(format);
+        int block = 64;
+        float[] audio = new float[block];
+        gate.setDown(true);
+        gate.process(audio, block);
+        assertEquals(0.5f, audio[block - 1], 0f);
+        float before = audio[block - 1];
+        int playing = calls[0];
+        gate.setDown(false);
+        float[] heard = new float[liftFrames];
+        int filled = 0;
+        while (filled < heard.length) {
+            gate.process(audio, block);
+            int count = block;
+            if (count > heard.length - filled) {
+                count = heard.length - filled;
+            }
+            System.arraycopy(audio, 0, heard, filled, count);
+            filled += count;
+        }
+        assertEquals(before, heard[0], 1.0e-5f);
+        assertTrue(Math.abs(heard[1] - heard[0]) < 0.02f);
+        assertEquals(lift[fade - 1] * 0.5f, heard[fade - 1], 1.0e-5f);
+        int mid = fade + ((liftFrames - fade) / 2);
+        assertEquals(lift[mid] * 0.5f, heard[mid], 1.0e-5f);
+        assertEquals(lift[liftFrames - 1] * 0.5f, heard[liftFrames - 1], 1.0e-5f);
+        assertTrue(calls[0] > playing);
+        int quiet = calls[0];
+        gate.process(audio, block);
+        assertEquals(quiet, calls[0]);
+        for (int i = 0; i < block; i++) {
+            assertEquals(0f, audio[i], 0f);
+        }
+        assertEquals(1, settled[0]);
+        assertTrue(NeedleGate.FADE_SECONDS >= 0.020);
+        assertTrue(NeedleGate.FADE_SECONDS <= 0.050);
     }
 
     @Test

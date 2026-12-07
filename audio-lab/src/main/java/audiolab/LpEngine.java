@@ -68,11 +68,16 @@ public final class LpEngine implements Runnable {
     }
 
     /**
-     * Level of the rendered needle drop. {@code 0} dB is the new default.
-     * Safe to call from the window thread.
+     * Level of the rendered needle drop and lift. {@code 0} dB is the default.
+     * Safe to call from the window thread. The gate reads the same smoothed value.
      */
     public void setNeedleDb(double db) {
         needleGain.setTarget(NeedleDrop.dbToGain(db));
+    }
+
+    /** Shared with the needle gate so the slider scales the lift as well as the drop. */
+    SmoothedParameter needleLevel() {
+        return needleGain;
     }
 
     public void armNeedle() {
@@ -182,16 +187,16 @@ public final class LpEngine implements Runnable {
                 if (frames == 0) {
                     continue;
                 }
+                float needleLevel = (float) needleGain.skip(frames);
                 if (needleAt >= 0) {
                     int channels = format.channels();
                     int start = needleAt;
                     needleAt = NeedleDrop.mix(block, frames, channels, needle, start);
                     int copied = copiedFrames(start, needleAt, frames, needle.length / channels);
                     if (copied > 0) {
-                        float gain = (float) needleGain.skip(copied);
                         int count = copied * channels;
                         for (int i = 0; i < count; i++) {
-                            block[i] = block[i] * gain;
+                            block[i] = block[i] * needleLevel;
                         }
                     }
                 }

@@ -2,8 +2,9 @@ package audiolab;
 
 /**
  * A short, gentle needle drop: a dull thump and a soft low-passed click.
- * The lead-in groove after this is the chain's own surface noise on silence, not a baked-in crackle.
- * The thump rises on a raised cosine so the first sample is zero.
+ * {@link #renderLift()} is the same idea, quieter, for lifting the needle.
+ * The lead-in groove after a drop is the chain's own surface noise on silence, not a baked-in crackle.
+ * Both sounds rise on a raised cosine so the first sample is zero.
  * Rendering allocates. {@link #mix} does not: the audio thread copies from the buffer.
  */
 public final class NeedleDrop {
@@ -18,9 +19,18 @@ public final class NeedleDrop {
     static final float THUMP_LEVEL = 0.32f;
     /** About a quarter of the old unfiltered 0.55 click. */
     static final float CLICK_LEVEL = 0.55f / 4.0f;
+    /** Shorter and quieter than the drop. */
+    public static final double LIFT_SECONDS = 0.12;
+    static final float LIFT_THUMP_LEVEL = 0.12f;
+    static final float LIFT_CLICK_LEVEL = CLICK_LEVEL * 0.5f;
     private static final double CLICK_SECONDS = 0.015;
     private static final double THUMP_DECAY_SECONDS = 0.08;
     private static final double CLICK_DECAY_SECONDS = 0.008;
+    private static final double LIFT_CLICK_SECONDS = 0.012;
+    private static final double LIFT_THUMP_DECAY_SECONDS = 0.045;
+    private static final double LIFT_CLICK_DECAY_SECONDS = 0.006;
+    private static final long DROP_NOISE_SEED = 11L;
+    private static final long LIFT_NOISE_SEED = 29L;
 
     private NeedleDrop() {
     }
@@ -33,29 +43,74 @@ public final class NeedleDrop {
     }
 
     public static float[] render(AudioFormat format) {
-        int frames = frameCount(format);
+        return renderShaped(
+                format,
+                frameCount(format),
+                THUMP_LEVEL,
+                CLICK_LEVEL,
+                CLICK_SECONDS,
+                THUMP_DECAY_SECONDS,
+                CLICK_DECAY_SECONDS,
+                DROP_NOISE_SEED);
+    }
+
+    public static int liftFrameCount(AudioFormat format) {
+        if (format == null) {
+            throw new IllegalArgumentException("format");
+        }
+        return framesFor(format, LIFT_SECONDS);
+    }
+
+    /**
+     * An even softer click and thump for lifting the needle.
+     * The buffer is rendered once and copied on the audio thread.
+     */
+    public static float[] renderLift(AudioFormat format) {
+        return renderShaped(
+                format,
+                liftFrameCount(format),
+                LIFT_THUMP_LEVEL,
+                LIFT_CLICK_LEVEL,
+                LIFT_CLICK_SECONDS,
+                LIFT_THUMP_DECAY_SECONDS,
+                LIFT_CLICK_DECAY_SECONDS,
+                LIFT_NOISE_SEED);
+    }
+
+    private static float[] renderShaped(
+            AudioFormat format,
+            int frames,
+            float thumpLevel,
+            float clickLevel,
+            double clickSeconds,
+            double thumpDecaySeconds,
+            double clickDecaySeconds,
+            long noiseSeed) {
+        if (format == null) {
+            throw new IllegalArgumentException("format");
+        }
         int channels = format.channels();
         float[] rendered = new float[format.sampleCount(frames)];
         float[] tone = new float[rendered.length];
-        int got = new ToneSource(format, THUMP_HZ, THUMP_LEVEL, frames).read(tone);
+        int got = new ToneSource(format, THUMP_HZ, thumpLevel, frames).read(tone);
         if (got != frames) {
             throw new IllegalStateException("needle thump");
         }
-        int clickFrames = framesFor(format, CLICK_SECONDS);
+        int clickFrames = framesFor(format, clickSeconds);
         if (clickFrames > frames) {
             clickFrames = frames;
         }
         float[] click = new float[format.sampleCount(clickFrames)];
         if (clickFrames > 0) {
-            int noise = new NoiseSource(format, CLICK_LEVEL, 11L, clickFrames).read(click);
+            int noise = new NoiseSource(format, clickLevel, noiseSeed, clickFrames).read(click);
             lowPass(click, noise, channels, format.sampleRate());
         }
         int attackFrames = framesFor(format, ATTACK_SECONDS);
         if (attackFrames < 1) {
             attackFrames = 1;
         }
-        double thumpTau = format.sampleRate() * THUMP_DECAY_SECONDS;
-        double clickTau = format.sampleRate() * CLICK_DECAY_SECONDS;
+        double thumpTau = format.sampleRate() * thumpDecaySeconds;
+        double clickTau = format.sampleRate() * clickDecaySeconds;
         int index = 0;
         for (int frame = 0; frame < frames; frame++) {
             float window = attack(frame, attackFrames);
