@@ -2,7 +2,7 @@
 
 A separate experimental audio project that lives in this repository temporarily. It has standalone Ant and Gradle builds. Keep it separate from the root `build.xml`.
 
-The long-term target is a Raspberry Pi that receives AirPlay (Shairport Sync), runs Java DSP, and sends the stream to Bluetooth speakers, plus an LP/vinyl emulator. Audio is real-time. This project does not read or write WAV files. The Pi setup is in [PI-SETUP.md](PI-SETUP.md). The Mac loopback setup, iPhone or local audio through BlackHole into the LP chain, is in [MAC-SETUP.md](MAC-SETUP.md).
+The long-term target is a Raspberry Pi that receives AirPlay (Shairport Sync), runs Java DSP, and sends the stream to Bluetooth speakers, plus an LP/vinyl emulator. Audio is real-time. This project does not read or write WAV files. The Pi setup is in [PI-SETUP.md](PI-SETUP.md). The Mac loopback setup, iPhone or local audio through BlackHole into the LP chain, is in [MAC-SETUP.md](MAC-SETUP.md). That page lists the three Homebrew installs (`blackhole-2ch`, `switchaudio-osx`, `nowplaying-cli`) and JDK 17. macOS must be rebooted after installing BlackHole before the device appears.
 
 I/O and effects meet only at float blocks, so a Java Sound line and a pipe or subprocess can be swapped without rewriting the chain.
 
@@ -89,7 +89,13 @@ JDK 17 or newer. From `audio-lab`:
 ./gradlew run --args="--vinyl-eq --vinyl-low 40 --vinyl-high 8000 --input --seconds 10 --input-name Mic"
 ```
 
-`./gradlew run` plays 440 Hz at amplitude 0.2 for 3 seconds on the default output. `--list` prints mixer names with `playback` and `capture` counts; pass one of those names to `--output` or `--input-name`. Quote a name that contains spaces, and prefer the `=` form so the whole name stays one argument:
+`./gradlew run` plays 440 Hz at amplitude 0.2 for 3 seconds on the default output. `--list` prints mixer names with `playback` and `capture` counts; pass one of those names to `--output` or `--input-name`. Quote a name that contains spaces, and prefer the `=` form so the whole name stays one argument.
+
+The Mac window is a separate Gradle task. Leave the system output on the speakers. The window remembers that device, switches the system output to BlackHole 2ch, and restores it when the window closes or on Ctrl-C. Checkboxes toggle each vinyl effect. Bypass, play/pause, now playing, and needle drop are in the window. The setup and the Homebrew installs are in [MAC-SETUP.md](MAC-SETUP.md).
+
+```bash
+./gradlew runPlayer
+```
 
 ```bash
 ./gradlew run --args="--output=MacBook Pro Speakers"
@@ -168,3 +174,4 @@ The wrapper downloads Gradle 8.12.1 on first use. A JDK that already has Gradle 
    - **Surface noise** (done): `VinylSurfaceNoise`. Filtered hiss, correlated crackle, occasional pops, and an optional 33 1/3 rpm scratch. `--vinyl-noise` in `ListenDemo`.
    - **Wow and flutter** (done): `VinylWowFlutter`. Modulated Hermite delay, wow at 33 1/3 rpm and flutter around 4–10 Hz. `--vinyl-wow` in `ListenDemo`.
    - **Chain bypass** (done): `ProcessorChain.setBypassed`. Enter in `ListenDemo` toggles it. `--vinyl` enables the whole chain.
+   - **Mac player** (done): `LpPlayerUi` via `./gradlew runPlayer`. System output moves to BlackHole for the session and is restored on quit. Needle drop pauses, plays a short thump and crackle, waits, then plays.

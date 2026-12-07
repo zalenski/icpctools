@@ -2,17 +2,27 @@
 
 Apple Silicon Mac, macOS Monterey or later. The LP chain runs in Java on the Mac. Music comes from an iPhone over AirPlay, or from an app on the Mac. Both land on BlackHole. Java reads that device and plays the processed audio on the real speakers.
 
-[BlackHole](https://github.com/ExistentialAudio/BlackHole) is a virtual loopback driver. The install line and the behavior below are from its [README](https://github.com/ExistentialAudio/BlackHole/blob/master/README.md) and the [multi-output guide](https://github.com/ExistentialAudio/BlackHole/wiki/Getting-Started:-Creating-a-Multi-Output-Device). AirPlay Receiver follows Apple's [Continuity requirements](https://support.apple.com/en-us/108046) and the [AirDrop & Continuity settings](https://support.apple.com/guide/mac-help/change-airdrop-continuity-settings-mchl6a407f99/mac). This page was not run on a Mac, so the mixer name in the example is a placeholder. Copy the names `./gradlew run --args="--list"` prints.
+[BlackHole](https://github.com/ExistentialAudio/BlackHole) is a virtual loopback driver. The install line and the behavior below are from its [README](https://github.com/ExistentialAudio/BlackHole/blob/master/README.md) and the [multi-output guide](https://github.com/ExistentialAudio/BlackHole/wiki/Getting-Started:-Creating-a-Multi-Output-Device). AirPlay Receiver follows Apple's [Continuity requirements](https://support.apple.com/en-us/108046) and the [AirDrop & Continuity settings](https://support.apple.com/guide/mac-help/change-airdrop-continuity-settings-mchl6a407f99/mac). `SwitchAudioSource` is the command from [switchaudio-osx](https://github.com/deweller/switchaudio-osx). `nowplaying-cli` is [kirtan-shah/nowplaying-cli](https://github.com/kirtan-shah/nowplaying-cli). This page was not run on a Mac, so the mixer name in the example is a placeholder. Copy the names `./gradlew run --args="--list"` prints.
 
-## Install BlackHole
+## Requirements
 
-Close other audio apps, then:
+JDK 17 or newer.
 
 ```bash
 brew install blackhole-2ch
+brew install switchaudio-osx
+brew install nowplaying-cli
 ```
 
-Restart if the installer asks. The device name is `BlackHole 2ch`. Homebrew also has `blackhole-16ch` and `blackhole-64ch`. This setup uses the stereo build.
+`blackhole-2ch` is the virtual loopback the system output is switched to. macOS must be rebooted after installing BlackHole before the device appears. The installer says so.
+
+`switchaudio-osx` provides `SwitchAudioSource`, which the player uses to remember, switch, and restore the system output.
+
+`nowplaying-cli` reads Now Playing and sends play and pause for the app that is playing. Newer macOS versions may restrict it. The player then uses AppleScript for Spotify or Music.
+
+## Install BlackHole
+
+The command is in Requirements. Close other audio apps, install, then reboot. The installer says the device appears only after a restart, and it does not show up until then. The device name is `BlackHole 2ch`. Homebrew also has `blackhole-16ch` and `blackhole-64ch`. This setup uses the stereo build.
 
 ## AirPlay Receiver
 
@@ -28,7 +38,9 @@ Music that already plays on the Mac, from Music or a browser, uses the same syst
 
 ## Send the dry signal into BlackHole
 
-For the LP chain, the system output should be BlackHole alone. You then hear only what Java plays.
+The player window does this switch itself. Leave the system output on the speakers, then run `./gradlew runPlayer`. The steps below are for the command-line chain, which does not move the system output.
+
+For that command-line chain, the system output should be BlackHole alone. You then hear only what Java plays.
 
 System Settings → Sound → Output → BlackHole 2ch.
 
@@ -71,15 +83,35 @@ While it runs, the process prints `Press Enter to bypass the vinyl chain. Press 
 
 `--output` must be the speakers. The program refuses an output whose name is BlackHole, and it refuses the same name for input and output. With the system output set to BlackHole, a missing `--output` would play back into BlackHole. That is refused when the input is BlackHole.
 
+## Player window
+
+From `audio-lab`, after the reboot in Requirements:
+
+```bash
+./gradlew runPlayer
+```
+
+On start the window reads the current system output and uses that device for Java playback. That device must not be BlackHole. It then switches the system output to `BlackHole 2ch`. AirPlay or an app on the Mac plays into BlackHole, the LP chain processes it, and Java writes to the speakers.
+
+The dropdown lists Java Sound playback devices except BlackHole. Picking one switches the Java output while audio is running. Set BlackHole and the speakers to 48000 Hz in Audio MIDI Setup first. The window does not resample.
+
+Each vinyl effect has a checkbox. They start on, except Scratch. Bypass turns the whole chain off and on again.
+
+The now-playing line refreshes about once a second. Play/Pause toggles the player. Needle drop pauses, plays a short thump and crackle through the chain, waits (the spinner, default 1.5 seconds) while the chain's surface noise continues, then plays. The first capture still needs the Microphone permission below, because BlackHole is an input.
+
+Closing the window restores the original system output. Ctrl-C does the same, through a shutdown hook. If the process is killed another way, set the output back by hand under System Settings → Sound → Output.
+
+`runPlayer` takes no Gradle arguments. To change the loopback name, the wait, or the sample rate, run the class with `--blackhole NAME`, `--wait SECONDS` (0 to 30), or `--rate R`.
+
 ## Microphone permission
 
 BlackHole is an input. macOS treats recording from it like a microphone. The first capture run asks for permission. Allow the terminal, or `java`, under System Settings → Privacy & Security → Microphone. BlackHole's own FAQ points at that Microphone pane for the recording app. Playback alone does not ask.
 
 ## Switch back
 
-Stop Java with Ctrl-C.
+Close the player window, or stop Java with Ctrl-C. Both restore the system output that was current when the window opened.
 
-System Settings → Sound → Output → the speakers (or the Bluetooth speaker).
+If that restore did not run, set it by hand: System Settings → Sound → Output → the speakers (or the Bluetooth speaker).
 
 AirPlay Receiver can stay on. Turn it off in the same AirDrop & Continuity pane, or in Sharing on Monterey, when you do not want the Mac to show up as an AirPlay target.
 
