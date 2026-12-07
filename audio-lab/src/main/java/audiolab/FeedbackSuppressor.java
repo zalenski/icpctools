@@ -11,6 +11,7 @@ package audiolab;
  * A strong harmonic, or a frequency that wanders, keeps a flute with vibrato from being cut.
  * The FFT, the slope history, and the notch states are allocated up front, so
  * {@link #process(float[], int)} does not allocate.
+ * {@link #setBypassed(boolean)} and {@link #setEarlyDetection(boolean)} are safe to change while audio runs.
  */
 public final class FeedbackSuppressor implements Processor {
     public static final int REFERENCE_FFT = 2048;
@@ -70,6 +71,9 @@ public final class FeedbackSuppressor implements Processor {
     private int histBin = -1;
     private int trackedBin = -1;
     private int persist;
+    private volatile boolean bypassed;
+    /** Early detection is on until a caller turns it off. The base peak rule always stays available. */
+    private volatile boolean earlyDetection = true;
 
     public FeedbackSuppressor(AudioFormat format) {
         if (format == null) {
@@ -129,6 +133,26 @@ public final class FeedbackSuppressor implements Processor {
         return notchDepth[slot];
     }
 
+    public void setBypassed(boolean bypassed) {
+        this.bypassed = bypassed;
+    }
+
+    public boolean bypassed() {
+        return bypassed;
+    }
+
+    /**
+     * Turns the quiet-ramp rule on or off. The loud-peak rule is unchanged.
+     * The flag is read on the audio thread and the call does not allocate.
+     */
+    public void setEarlyDetection(boolean earlyDetection) {
+        this.earlyDetection = earlyDetection;
+    }
+
+    public boolean earlyDetection() {
+        return earlyDetection;
+    }
+
     @Override
     public void process(float[] buffer, int frames) {
         if (buffer == null) {
@@ -142,7 +166,7 @@ public final class FeedbackSuppressor implements Processor {
         if (samples > buffer.length) {
             throw new IllegalArgumentException("frames do not fit in the buffer");
         }
-        if (frames == 0) {
+        if (frames == 0 || bypassed) {
             return;
         }
         int index = 0;
@@ -216,8 +240,12 @@ public final class FeedbackSuppressor implements Processor {
                 && narrow(peak)
                 && amplitude >= LOUD_AMPLITUDE
                 && persist >= PERSIST_HOPS;
+        boolean cut = howl;
+        if (!cut && earlyDetection) {
+            cut = earlyHowl(peak, hz, amplitude);
+        }
         int held = -1;
-        if (earlyHowl(peak, hz, amplitude) || howl) {
+        if (cut) {
             held = hold(hz);
         }
         releaseExcept(held);

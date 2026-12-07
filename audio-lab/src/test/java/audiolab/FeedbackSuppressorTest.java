@@ -1,6 +1,7 @@
 package audiolab;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -85,6 +86,66 @@ public class FeedbackSuppressorTest {
         double amplitude = 0.001 * Math.exp(nepers * caughtSeconds);
         assertTrue(caughtSeconds < 0.12, "caught at " + caughtSeconds + " s");
         assertTrue(amplitude < 0.08, "amplitude " + amplitude);
+    }
+
+    @Test
+    public void earlyDetectionCanBeTurnedOff() {
+        FeedbackSuppressor suppressor = new FeedbackSuppressor(FORMAT);
+        assertTrue(suppressor.earlyDetection());
+        suppressor.setEarlyDetection(false);
+        assertFalse(suppressor.earlyDetection());
+        double nepers = 360.0 * Math.log(10.0) / 20.0;
+        int quietFrames = (int) (0.09 * RATE);
+        float[] block = new float[256];
+        int frame = 0;
+        while (frame < quietFrames) {
+            int count = 256;
+            if (count > quietFrames - frame) {
+                count = quietFrames - frame;
+            }
+            for (int i = 0; i < count; i++) {
+                double time = (frame + i) / (double) RATE;
+                double amplitude = 0.001 * Math.exp(nepers * time);
+                block[i] = (float) (amplitude * Math.sin((Math.PI * 2.0 * 1000.0 * time)));
+            }
+            suppressor.process(block, count);
+            frame += count;
+        }
+        assertEquals(0, suppressor.activeNotches());
+        suppressor.setEarlyDetection(true);
+        int caughtAt = -1;
+        int limit = (int) (0.2 * RATE);
+        while (frame < limit && caughtAt < 0) {
+            int count = 256;
+            if (count > limit - frame) {
+                count = limit - frame;
+            }
+            for (int i = 0; i < count; i++) {
+                double time = (frame + i) / (double) RATE;
+                double amplitude = 0.001 * Math.exp(nepers * time);
+                block[i] = (float) (amplitude * Math.sin((Math.PI * 2.0 * 1000.0 * time)));
+            }
+            suppressor.process(block, count);
+            frame += count;
+            if (suppressor.activeNotches() > 0) {
+                caughtAt = frame;
+            }
+        }
+        assertTrue(caughtAt >= 0, "early detection did not notch");
+        double caughtSeconds = caughtAt / (double) RATE;
+        double amplitude = 0.001 * Math.exp(nepers * caughtSeconds);
+        assertTrue(caughtSeconds < 0.12, "caught at " + caughtSeconds + " s");
+        assertTrue(amplitude < 0.08, "amplitude " + amplitude);
+        FeedbackSuppressor bypassed = new FeedbackSuppressor(FORMAT);
+        bypassed.setBypassed(true);
+        float[] loud = new float[RATE / 2];
+        for (int n = 0; n < loud.length; n++) {
+            loud[n] = (float) (0.4 * Math.sin((Math.PI * 2.0 * 1000.0 * n) / RATE));
+        }
+        float[] copy = loud.clone();
+        render(bypassed, copy);
+        assertEquals(0, bypassed.activeNotches());
+        assertEquals(loud[1000], copy[1000], 0.0f);
     }
 
     @Test
