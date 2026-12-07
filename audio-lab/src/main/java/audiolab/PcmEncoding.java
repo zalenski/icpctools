@@ -8,6 +8,11 @@ public enum PcmEncoding {
     /** Signed 16-bit little-endian. Full-scale float is about +/-1. */
     S16LE(2),
     /**
+     * Signed 24-bit little-endian, packed into 3 bytes. Full scale is {@code 2^23 - 1},
+     * so +1 and -1 both round-trip. macOS Java Sound capture uses this layout.
+     */
+    S24LE(3),
+    /**
      * Signed 32-bit little-endian. Full scale is {@code 2^31}, and +1 clips
      * to {@code 2^31 - 1} so the code stays inside a signed int.
      */

@@ -37,6 +37,7 @@ At 48 kHz, 256 frames is about 5.3 ms.
 | Encoding | Bytes | Conversion |
 | --- | --- | --- |
 | `S16LE` | 2, little-endian signed | Clip to [-1, 1], then round onto [-32767, 32767]. +1 and -1 round-trip to full scale. |
+| `S24LE` | 3, little-endian signed | Clip to [-1, 1], then round onto [-8388607, 8388607]. +1 and -1 round-trip to full scale. |
 | `S32LE` | 4, little-endian signed | Clip to [-1, 1], then scale by 2^31. +1 becomes 2147483647 so it does not overflow; -1 becomes -2147483648. Both decode back to full scale in float32. |
 | `F32LE` | 4, little-endian float | Bit copy. Values outside [-1, 1] are kept. |
 
@@ -62,9 +63,9 @@ new AudioRunner(airplay.source(), new ProcessorChain(), speakers.sink()).run(blo
 
 ## Java Sound
 
-`JavaSoundSource` reads a `TargetDataLine` and `JavaSoundSink` writes a `SourceDataLine`. Both convert to the float blocks with the same s16le, s32le, and f32le rules as the byte streams. s32le is signed 32-bit PCM, not `PCM_FLOAT`. `bufferFrames` is the line buffer and the largest block `read` or `write` accepts. A null mixer name uses the platform default. A name match is case-insensitive: an exact name wins, otherwise one substring match. Several matches is an error.
+`JavaSoundSource` reads a `TargetDataLine` and `JavaSoundSink` writes a `SourceDataLine`. Both convert to the float blocks with the same s16le, s24le, s32le, and f32le rules as the byte streams. s24le is packed 3-byte signed PCM. s32le is signed 32-bit PCM, not `PCM_FLOAT`. `bufferFrames` is the line buffer and the largest block `read` or `write` accepts. A null mixer name uses the platform default. A name match is case-insensitive: an exact name wins, otherwise one substring match. Several matches is an error.
 
-s16le is the default. macOS Java Sound accepts signed 16-bit little-endian more reliably than `PCM_FLOAT`.
+s16le is the default. macOS Java Sound accepts signed 16-bit little-endian more reliably than `PCM_FLOAT`. The LP player asks the BlackHole capture line for 32-bit, then 24-bit, and opens 16-bit when neither wider format is supported.
 
 `ListenDemo` plays a tone through the chain to the output, or, with `--input`, copies a capture line to the output. The processing block is at most 256 frames; the line buffer stays at `--buffer-frames` (default 1024). `--vinyl-eq`, `--vinyl-bass`, `--vinyl-sat`, `--vinyl-noise`, and `--vinyl-wow` insert those effects in that order. `--vinyl` turns all five on. While any of them are on, Enter bypasses the whole chain and Enter again brings it back. `--output` must name the speakers when the input is BlackHole. An output whose name is BlackHole, and the same name for input and output, are refused.
 
@@ -92,7 +93,7 @@ JDK 17 or newer. From `audio-lab`:
 
 `./gradlew run` plays 440 Hz at amplitude 0.2 for 3 seconds on the default output. `--list` prints mixer names with `playback` and `capture` counts; pass one of those names to `--output` or `--input-name`. Quote a name that contains spaces, and prefer the `=` form so the whole name stays one argument.
 
-The Mac window is a separate task. Leave the system output on the speakers. The window remembers that device, switches the system output to BlackHole 2ch, and restores it when the window closes or on Ctrl-C. It stays silent until Needle drop, and Lift needle silences it again. A side ends after about 20 minutes, or 4.5 minutes with Single (45), which also switches the scratch to 45 rpm. The chain delays the speakers by 0.2 seconds. Checkboxes choose the vinyl effects, which start with the needle. No LP bypasses those effects while it is checked. Feedback: basic and Feedback: early start off; the suppressor is first, before the vinyl chain. Bypass, play/pause, and now playing are in the window. The setup and the Homebrew installs are in [MAC-SETUP.md](MAC-SETUP.md).
+The Mac window is a separate task. Leave the system output on the speakers. The window remembers that device, switches the system output to BlackHole 2ch, and restores it when the window closes or on Ctrl-C. It stays silent until Needle drop, and Lift needle silences it again. A side ends after about 20 minutes, or 4.5 minutes with Single (45), which also switches the scratch to 45 rpm. The chain delays the speakers by 0.2 seconds. Checkboxes choose the vinyl effects, which start with the needle. No LP bypasses those effects while it is checked. Feedback: basic and Feedback: early start off; the suppressor is first, before the vinyl chain. The window polls the system output volume about once a second (`output volume of (get volume settings)`) and shows the percent. Muted, or AppleScript's `missing value`, is 0. That level is smoothed, then undone in front of the effects and applied again at the end of the chain, so hiss and crackle follow the volume keys with the music. Below about 1% the chain is silent. The speaker device's own volume is left alone. Bypass, play/pause, and now playing are in the window. The setup and the Homebrew installs are in [MAC-SETUP.md](MAC-SETUP.md).
 
 ```bash
 ./gradlew runPlayer

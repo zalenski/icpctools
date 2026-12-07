@@ -43,6 +43,18 @@ public class SmoothedParameterTest {
     }
 
     @Test
+    public void snapSetsTheCurrentValueImmediately() {
+        SmoothedParameter parameter = new SmoothedParameter(1.0, 48_000, 10.0);
+        parameter.snap(0.25);
+        assertEquals(0.25, parameter.target(), 0.0);
+        assertEquals(0.25, parameter.current(), 0.0);
+        assertEquals(0.25, parameter.next(), 0.0);
+        assertThrows(IllegalArgumentException.class, () -> {
+            parameter.snap(Double.NaN);
+        });
+    }
+
+    @Test
     public void zeroTimeConstantSnaps() {
         SmoothedParameter parameter = new SmoothedParameter(1.0, 48_000, 0.0);
         parameter.setTarget(2.5);

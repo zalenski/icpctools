@@ -52,6 +52,32 @@ public class StreamPcmTest {
     }
 
     @Test
+    public void s24RoundTripUsesThreeLittleEndianBytes() {
+        AudioFormat format = new AudioFormat(48_000, 1);
+        float[] input = new float[] {1.0f, -1.0f, 0.5f, 0.0f, 2.0f, -2.0f};
+        assertEquals(8388607, Pcm.floatToS24(1.0f));
+        assertEquals(8388607, Pcm.floatToS24(2.0f));
+        assertEquals(-8388607, Pcm.floatToS24(-1.0f));
+        assertEquals(-8388607, Pcm.floatToS24(-2.0f));
+        assertEquals(0, Pcm.floatToS24(Float.NaN));
+        byte[] encoded = encode(format, PcmEncoding.S24LE, input, input.length);
+        assertEquals(18, encoded.length);
+        assertEquals((byte) 0xff, encoded[0]);
+        assertEquals((byte) 0xff, encoded[1]);
+        assertEquals((byte) 0x7f, encoded[2]);
+        assertEquals((byte) 0x01, encoded[3]);
+        assertEquals((byte) 0x00, encoded[4]);
+        assertEquals((byte) 0x80, encoded[5]);
+        float[] output = readFully(format, PcmEncoding.S24LE, encoded, input.length);
+        assertEquals(1.0f, output[0], 0f);
+        assertEquals(-1.0f, output[1], 0f);
+        assertEquals(Pcm.floatToS24(0.5f) / 8388607.0f, output[2], 0f);
+        assertEquals(0.0f, output[3], 0f);
+        assertEquals(1.0f, output[4], 0f);
+        assertEquals(-1.0f, output[5], 0f);
+    }
+
+    @Test
     public void s32RoundTripScalesByTwoToThe31AndClipsPlusOne() {
         AudioFormat format = new AudioFormat(48_000, 2);
         float[] input = new float[] {1.0f, -1.0f, 0.5f, 0.25f, 2.0f, -2.0f, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY};

@@ -11,6 +11,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import javax.sound.sampled.AudioSystem;
+import javax.sound.sampled.Mixer;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
@@ -103,11 +104,7 @@ public final class LpPlayerUi {
         }
         String selected = PlaybackDevices.choose(original, playback);
         AudioFormat format = new AudioFormat(options.sampleRate, AudioFormat.DEFAULT_CHANNELS);
-        JavaSoundSource source = new JavaSoundSource(
-                format,
-                PcmEncoding.S16LE,
-                BUFFER_FRAMES,
-                options.blackHole);
+        JavaSoundSource source = openBlackHole(format, options.blackHole);
         Effects effects = effects(format);
         LpEngine engine = new LpEngine(
                 source,
@@ -144,6 +141,13 @@ public final class LpPlayerUi {
             engine.requestStop();
             throw ex;
         }
+        SystemOutputVolume levels = new SystemOutputVolume();
+        String volumeError = null;
+        try {
+            effects.volume.snapVolume(levels.read());
+        } catch (RuntimeException ex) {
+            volumeError = ex.getMessage();
+        }
         MediaControl media;
         try {
             media = MediaControls.select(new ProcessCommandRunner());
@@ -151,9 +155,36 @@ public final class LpPlayerUi {
             engine.requestStop();
             throw ex;
         }
+        String shownError = volumeError;
         SwingUtilities.invokeLater(() -> {
-            show(options, engine, effects, media, playback, selected, restore, audio);
+            show(options, engine, effects, media, playback, selected, restore, audio, levels, shownError);
         });
+    }
+
+    /**
+     * Opens BlackHole at the widest PCM the capture line reports, and falls back to 16-bit.
+     */
+    private static JavaSoundSource openBlackHole(AudioFormat format, String name) {
+        Mixer.Info mixer = MixerSelector.find(
+                AudioSystem.getMixerInfo(),
+                name,
+                MixerSelector.Direction.CAPTURE,
+                MixerSelector.javaSound());
+        PcmEncoding encoding = CaptureEncoding.choose(candidate -> {
+            try {
+                return JavaSoundLines.captureSupported(mixer, format, candidate, BUFFER_FRAMES);
+            } catch (RuntimeException ex) {
+                return false;
+            }
+        });
+        try {
+            return new JavaSoundSource(format, encoding, BUFFER_FRAMES, name);
+        } catch (IllegalArgumentException | IllegalStateException ex) {
+            if (encoding == PcmEncoding.S16LE) {
+                throw ex;
+            }
+            return new JavaSoundSource(format, PcmEncoding.S16LE, BUFFER_FRAMES, name);
+        }
     }
 
     private static void show(
@@ -164,7 +195,9 @@ public final class LpPlayerUi {
             List<String> playback,
             String selected,
             OutputRestore restore,
-            Thread audio) {
+            Thread audio,
+            SystemOutputVolume levels,
+            String volumeError) {
         NanoClock clock = new SystemNanoClock();
         SideTimer sideTimer = new SideTimer(clock);
         SideProgram program = new SideProgram();
@@ -268,6 +301,9 @@ public final class LpPlayerUi {
         JLabel status = new JLabel(engine.status());
         status.setAlignmentX(Component.LEFT_ALIGNMENT);
         panel.add(status);
+        JLabel volumeLabel = new JLabel(SystemOutputVolume.text(effects.volume.volume()));
+        volumeLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
+        panel.add(volumeLabel);
         JLabel message = new JLabel(" ");
         message.setAlignmentX(Component.LEFT_ALIGNMENT);
         panel.add(message);
@@ -452,11 +488,41 @@ public final class LpPlayerUi {
             }
         });
         timer.start();
+        if (volumeError != null) {
+            message.setText(volumeError);
+        }
+
+        Thread volumePoller = new Thread(() -> {
+            while (!Thread.currentThread().isInterrupted()) {
+                try {
+                    Thread.sleep(SystemOutputVolume.POLL_MILLIS);
+                } catch (InterruptedException ex) {
+                    return;
+                }
+                double next;
+                try {
+                    next = levels.read();
+                } catch (RuntimeException ex) {
+                    SwingUtilities.invokeLater(() -> {
+                        message.setText(ex.getMessage());
+                    });
+                    continue;
+                }
+                effects.volume.setVolume(next);
+                String label = SystemOutputVolume.text(next);
+                SwingUtilities.invokeLater(() -> {
+                    volumeLabel.setText(label);
+                });
+            }
+        }, "audio-lab-volume");
+        volumePoller.setDaemon(true);
+        volumePoller.start();
 
         frame.addWindowListener(new WindowAdapter() {
             @Override
             public void windowClosing(WindowEvent event) {
                 poller.interrupt();
+                volumePoller.interrupt();
                 timer.stop();
                 engine.requestStop();
                 try {
@@ -504,8 +570,9 @@ public final class LpPlayerUi {
         feedback.setEarlyDetection(false);
         ProcessorChain chain = new ProcessorChain(eq, bass, saturation, noise, wow);
         DelayLine delay = new DelayLine(format);
-        NeedleGate gate = new NeedleGate(format, new ProcessorChain(feedback, chain, delay));
-        return new Effects(eq, bass, saturation, noise, wow, feedback, chain, gate, delay);
+        VolumeCompensation volume = new VolumeCompensation(format, new ProcessorChain(feedback, chain, delay));
+        NeedleGate gate = new NeedleGate(format, volume);
+        return new Effects(eq, bass, saturation, noise, wow, feedback, chain, gate, delay, volume);
     }
 
     private static String escape(String text) {
@@ -585,6 +652,7 @@ public final class LpPlayerUi {
         final ProcessorChain chain;
         final NeedleGate gate;
         final DelayLine delay;
+        final VolumeCompensation volume;
 
         private Effects(
                 VinylFrequencyResponse eq,
@@ -595,7 +663,8 @@ public final class LpPlayerUi {
                 FeedbackSuppressor feedback,
                 ProcessorChain chain,
                 NeedleGate gate,
-                DelayLine delay) {
+                DelayLine delay,
+                VolumeCompensation volume) {
             this.eq = eq;
             this.bass = bass;
             this.sat = sat;
@@ -605,6 +674,7 @@ public final class LpPlayerUi {
             this.chain = chain;
             this.gate = gate;
             this.delay = delay;
+            this.volume = volume;
         }
     }
 

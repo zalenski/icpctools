@@ -4,11 +4,14 @@ package audiolab;
  * Converts between interleaved floats and little-endian PCM bytes.
  * Callers own both arrays. These methods do not allocate.
  * s16 clips each sample to [-1, 1] and maps that range onto [-32767, 32767].
+ * s24 clips to [-1, 1] and maps onto [-8388607, 8388607], packed 3 bytes little-endian.
  * s32 clips to [-1, 1] and scales by {@code 2^31}. +1 becomes {@code 2^31 - 1}
  * so it does not overflow a signed 32-bit sample; -1 becomes {@code -2^31}.
  * f32 copies the float bits and does not clip.
  */
 public final class Pcm {
+    /** Signed 24-bit full scale. Both +1 and -1 land on this magnitude so they round-trip. */
+    private static final float S24_SCALE = 8388607.0f;
     /** Signed 32-bit full-scale divisor. +1 would be this value, which does not fit in an int. */
     private static final double S32_SCALE = 2147483648.0;
 
@@ -27,6 +30,8 @@ public final class Pcm {
         }
         if (encoding == PcmEncoding.S16LE) {
             encodeS16(samples, sampleCount, dest);
+        } else if (encoding == PcmEncoding.S24LE) {
+            encodeS24(samples, sampleCount, dest);
         } else if (encoding == PcmEncoding.S32LE) {
             encodeS32(samples, sampleCount, dest);
         } else if (encoding == PcmEncoding.F32LE) {
@@ -48,6 +53,8 @@ public final class Pcm {
         }
         if (encoding == PcmEncoding.S16LE) {
             decodeS16(source, sampleCount, dest);
+        } else if (encoding == PcmEncoding.S24LE) {
+            decodeS24(source, sampleCount, dest);
         } else if (encoding == PcmEncoding.S32LE) {
             decodeS32(source, sampleCount, dest);
         } else if (encoding == PcmEncoding.F32LE) {
@@ -69,6 +76,20 @@ public final class Pcm {
             return -32767;
         }
         return Math.round(sample * 32767.0f);
+    }
+
+    /**
+     * Clips to [-1, 1], then rounds onto a signed 24-bit code.
+     * +1 becomes 8388607 and -1 becomes -8388607, so both round-trip to full scale.
+     */
+    public static int floatToS24(float sample) {
+        if (sample >= 1.0f) {
+            return 8388607;
+        }
+        if (sample <= -1.0f) {
+            return -8388607;
+        }
+        return Math.round(sample * S24_SCALE);
     }
 
     /**
@@ -116,6 +137,35 @@ public final class Pcm {
             int value = (hi << 8) | lo;
             dest[i] = value / 32767.0f;
             offset += 2;
+        }
+    }
+
+    private static void encodeS24(float[] samples, int sampleCount, byte[] dest) {
+        if ((long) sampleCount * 3L > dest.length) {
+            throw new IllegalArgumentException("destination is shorter than the block");
+        }
+        int offset = 0;
+        for (int i = 0; i < sampleCount; i++) {
+            int value = floatToS24(samples[i]);
+            dest[offset] = (byte) value;
+            dest[offset + 1] = (byte) (value >> 8);
+            dest[offset + 2] = (byte) (value >> 16);
+            offset += 3;
+        }
+    }
+
+    private static void decodeS24(byte[] source, int sampleCount, float[] dest) {
+        if ((long) sampleCount * 3L > source.length) {
+            throw new IllegalArgumentException("source is shorter than the block");
+        }
+        int offset = 0;
+        for (int i = 0; i < sampleCount; i++) {
+            int lo = source[offset] & 0xff;
+            int mid = (source[offset + 1] & 0xff) << 8;
+            int hi = source[offset + 2] << 16;
+            int value = hi | mid | lo;
+            dest[i] = value / S24_SCALE;
+            offset += 3;
         }
     }
 

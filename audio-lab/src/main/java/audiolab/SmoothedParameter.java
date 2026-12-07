@@ -42,6 +42,19 @@ public final class SmoothedParameter {
         target = value;
     }
 
+    /**
+     * Sets the target and the current value together.
+     * {@code current} is written first, then the volatile target, so a later {@link #next()} sees both.
+     * Use this before the audio thread is inside {@link #next()} or {@link #skip(int)}.
+     */
+    public void snap(double value) {
+        if (!Double.isFinite(value)) {
+            throw new IllegalArgumentException("value must be finite");
+        }
+        current = value;
+        target = value;
+    }
+
     public double target() {
         return target;
     }

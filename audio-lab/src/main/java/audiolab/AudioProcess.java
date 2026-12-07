@@ -123,6 +123,8 @@ public final class AudioProcess implements AutoCloseable {
         String wire;
         if (encoding == PcmEncoding.S16LE) {
             wire = "s16";
+        } else if (encoding == PcmEncoding.S24LE) {
+            wire = "s24";
         } else if (encoding == PcmEncoding.S32LE) {
             wire = "s32";
         } else if (encoding == PcmEncoding.F32LE) {

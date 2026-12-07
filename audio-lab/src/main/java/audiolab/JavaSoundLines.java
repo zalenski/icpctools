@@ -1,6 +1,7 @@
 package audiolab;
 
 import javax.sound.sampled.AudioSystem;
+import javax.sound.sampled.DataLine;
 import javax.sound.sampled.LineUnavailableException;
 import javax.sound.sampled.Mixer;
 import javax.sound.sampled.SourceDataLine;
@@ -65,5 +66,20 @@ final class JavaSoundLines {
             throw ex;
         }
         return line;
+    }
+
+    /**
+     * Whether {@code mixer} can capture this format. A null mixer asks the platform default.
+     * This does not open a line.
+     */
+    static boolean captureSupported(Mixer.Info mixer, AudioFormat format, PcmEncoding encoding, int bufferFrames) {
+        if (format == null || encoding == null) {
+            throw new IllegalArgumentException("format and encoding are required");
+        }
+        DataLine.Info info = JavaSoundFormats.inputInfo(format, encoding, bufferFrames);
+        if (mixer == null) {
+            return AudioSystem.isLineSupported(info);
+        }
+        return AudioSystem.getMixer(mixer).isLineSupported(info);
     }
 }

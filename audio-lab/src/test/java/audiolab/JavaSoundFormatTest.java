@@ -27,6 +27,17 @@ public class JavaSoundFormatTest {
     }
 
     @Test
+    public void s24leIsPackedSignedLittleEndian() {
+        javax.sound.sampled.AudioFormat line = JavaSoundFormats.toLineFormat(AudioFormat.DEFAULT, PcmEncoding.S24LE);
+        assertEquals(Encoding.PCM_SIGNED, line.getEncoding());
+        assertEquals(24, line.getSampleSizeInBits());
+        assertEquals(2, line.getChannels());
+        assertEquals(6, line.getFrameSize());
+        assertFalse(line.isBigEndian());
+        assertEquals(256 * 6, JavaSoundFormats.bufferBytes(AudioFormat.DEFAULT, PcmEncoding.S24LE, 256));
+    }
+
+    @Test
     public void s32leIsSigned32BitLittleEndian() {
         javax.sound.sampled.AudioFormat line = JavaSoundFormats.toLineFormat(AudioFormat.DEFAULT, PcmEncoding.S32LE);
         assertEquals(Encoding.PCM_SIGNED, line.getEncoding());

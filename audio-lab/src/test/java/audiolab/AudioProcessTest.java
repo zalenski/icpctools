@@ -18,6 +18,9 @@ public class AudioProcessTest {
                 List.of("pw-play", "--raw", "--format", "s16", "--rate", "48000", "--channels", "2", "-"),
                 AudioProcess.pwPlay(AudioFormat.DEFAULT, PcmEncoding.S16LE));
         assertEquals(
+                List.of("pw-play", "--raw", "--format", "s24", "--rate", "48000", "--channels", "2", "-"),
+                AudioProcess.pwPlay(AudioFormat.DEFAULT, PcmEncoding.S24LE));
+        assertEquals(
                 List.of("pw-play", "--raw", "--format", "s32", "--rate", "48000", "--channels", "2", "-"),
                 AudioProcess.pwPlay(AudioFormat.DEFAULT, PcmEncoding.S32LE));
         assertEquals(

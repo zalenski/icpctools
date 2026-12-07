@@ -23,6 +23,9 @@ public final class JavaSoundFormats {
         if (encoding == PcmEncoding.S16LE) {
             lineEncoding = Encoding.PCM_SIGNED;
             bits = 16;
+        } else if (encoding == PcmEncoding.S24LE) {
+            lineEncoding = Encoding.PCM_SIGNED;
+            bits = 24;
         } else if (encoding == PcmEncoding.S32LE) {
             lineEncoding = Encoding.PCM_SIGNED;
             bits = 32;
