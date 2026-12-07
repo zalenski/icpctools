@@ -213,6 +213,32 @@ public final class LpPlayerUi {
         bypass.setAlignmentX(Component.LEFT_ALIGNMENT);
         panel.add(bypass);
 
+        JCheckBox noLp = checkBox("No LP", false);
+        noLp.addActionListener(event -> {
+            effects.chain.setBypassed(noLp.isSelected());
+        });
+        panel.add(noLp);
+        JCheckBox feedbackBasic = checkBox("Feedback: basic", false);
+        JCheckBox feedbackEarly = checkBox("Feedback: early", false);
+        feedbackBasic.addActionListener(event -> {
+            if (!feedbackBasic.isSelected()) {
+                feedbackEarly.setSelected(false);
+                effects.feedback.setEarlyDetection(false);
+            }
+            effects.feedback.setBypassed(!feedbackBasic.isSelected());
+        });
+        feedbackEarly.addActionListener(event -> {
+            if (feedbackEarly.isSelected()) {
+                feedbackBasic.setSelected(true);
+                effects.feedback.setBypassed(false);
+                effects.feedback.setEarlyDetection(true);
+            } else {
+                effects.feedback.setEarlyDetection(false);
+            }
+        });
+        panel.add(feedbackBasic);
+        panel.add(feedbackEarly);
+
         panel.add(effectBox("Frequency response", true, effects.eq::setBypassed));
         panel.add(effectBox("Mono bass", true, effects.bass::setBypassed));
         panel.add(effectBox("Saturation", true, effects.sat::setBypassed));
@@ -477,10 +503,13 @@ public final class LpPlayerUi {
         VinylSaturation saturation = new VinylSaturation(format);
         VinylSurfaceNoise noise = new VinylSurfaceNoise(format);
         VinylWowFlutter wow = new VinylWowFlutter(format);
+        FeedbackSuppressor feedback = new FeedbackSuppressor(format);
+        feedback.setBypassed(true);
+        feedback.setEarlyDetection(false);
         ProcessorChain chain = new ProcessorChain(eq, bass, saturation, noise, wow);
         DelayLine delay = new DelayLine(format);
-        NeedleGate gate = new NeedleGate(format, new ProcessorChain(chain, delay));
-        return new Effects(eq, bass, saturation, noise, wow, chain, gate, delay);
+        NeedleGate gate = new NeedleGate(format, new ProcessorChain(feedback, chain, delay));
+        return new Effects(eq, bass, saturation, noise, wow, feedback, chain, gate, delay);
     }
 
     private static String escape(String text) {
@@ -556,6 +585,7 @@ public final class LpPlayerUi {
         final VinylSaturation sat;
         final VinylSurfaceNoise noise;
         final VinylWowFlutter wow;
+        final FeedbackSuppressor feedback;
         final ProcessorChain chain;
         final NeedleGate gate;
         final DelayLine delay;
@@ -566,6 +596,7 @@ public final class LpPlayerUi {
                 VinylSaturation sat,
                 VinylSurfaceNoise noise,
                 VinylWowFlutter wow,
+                FeedbackSuppressor feedback,
                 ProcessorChain chain,
                 NeedleGate gate,
                 DelayLine delay) {
@@ -574,6 +605,7 @@ public final class LpPlayerUi {
             this.sat = sat;
             this.noise = noise;
             this.wow = wow;
+            this.feedback = feedback;
             this.chain = chain;
             this.gate = gate;
             this.delay = delay;

@@ -96,7 +96,7 @@ On start the window reads the current system output and uses that device for Jav
 
 The dropdown lists Java Sound playback devices except BlackHole. Picking one switches the Java output while audio is running. Set BlackHole and the speakers to 48000 Hz in Audio MIDI Setup first. The window does not resample.
 
-Each vinyl effect has a checkbox. They start on, except Scratch. Bypass turns the whole chain off and on again.
+Each vinyl effect has a checkbox. They start on, except Scratch. Bypass turns the whole chain off and on again. No LP bypasses that vinyl chain while it is checked and leaves the other boxes as they are. Feedback: basic and Feedback: early start off. Early also turns the base rule on. The suppressor runs on the input before the vinyl effects. The needle and the side timer are unchanged.
 
 The window stays silent until the needle is dropped: no music and no vinyl noise, the way a turntable is quiet with the needle up. Needle drop lowers it, pauses the player, plays a short thump and crackle through the chain, waits (the spinner, default 1.5 seconds) while the chain's surface noise continues, then plays. Lift needle silences the output again. Play/Pause toggles the player.
 
