@@ -19,7 +19,7 @@ public final class LpEngine implements Runnable {
     }
 
     private final AudioSource source;
-    private final ProcessorChain chain;
+    private final Processor chain;
     private final SinkFactory sinks;
     private final AtomicReference<String> outputName;
     private final float[] needle;
@@ -33,7 +33,7 @@ public final class LpEngine implements Runnable {
 
     public LpEngine(
             AudioSource source,
-            ProcessorChain chain,
+            Processor chain,
             SinkFactory sinks,
             String outputName,
             float[] needle,

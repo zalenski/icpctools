@@ -98,7 +98,7 @@ The dropdown lists Java Sound playback devices except BlackHole. Picking one swi
 
 Each vinyl effect has a checkbox. They start on, except Scratch. Bypass turns the whole chain off and on again.
 
-The now-playing line refreshes about once a second. Play/Pause toggles the player. Needle drop pauses, plays a short thump and crackle through the chain, waits (the spinner, default 1.5 seconds) while the chain's surface noise continues, then plays. The first capture still needs the Microphone permission below, because BlackHole is an input.
+The window stays silent until the needle is dropped: no music and no vinyl noise, the way a turntable is quiet with the needle up. Needle drop lowers it, pauses the player, plays a short thump and crackle through the chain, waits (the spinner, default 1.5 seconds) while the chain's surface noise continues, then plays. Lift needle silences the output again. The now-playing line refreshes about once a second. Play/Pause toggles the player. The first capture still needs the Microphone permission below, because BlackHole is an input.
 
 Closing the window restores the original system output. Ctrl-C does the same, through a shutdown hook. If the process is killed another way, set the output back by hand under System Settings → Sound → Output.
 

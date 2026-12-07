@@ -41,6 +41,10 @@ public final class NeedleDropSequence {
         media.pause();
         player.arm();
         clock.sleep(waitNanos);
+        if (Thread.interrupted()) {
+            Thread.currentThread().interrupt();
+            throw new InterruptedException("needle lifted");
+        }
         media.play();
     }
 }

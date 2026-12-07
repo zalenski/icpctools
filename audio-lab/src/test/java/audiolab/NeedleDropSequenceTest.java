@@ -3,6 +3,7 @@ package audiolab;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -50,6 +51,27 @@ public class NeedleDropSequenceTest {
         });
         assertEquals(List.of("pause", "arm", "sleep"), events);
         assertFalse(events.contains("play"));
+    }
+
+    @Test
+    public void liftedNeedleDoesNotStartPlayback() {
+        List<String> events = new ArrayList<>();
+        NeedleDropSequence sequence = new NeedleDropSequence(
+                media(events),
+                () -> {
+                    events.add("arm");
+                },
+                nanos -> {
+                    events.add("sleep");
+                    Thread.currentThread().interrupt();
+                },
+                1.5);
+        assertThrows(InterruptedException.class, () -> {
+            sequence.run();
+        });
+        assertEquals(List.of("pause", "arm", "sleep"), events);
+        assertTrue(Thread.currentThread().isInterrupted());
+        Thread.interrupted();
     }
 
     @Test
