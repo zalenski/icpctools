@@ -184,6 +184,9 @@ public final class LpPlayerUi {
         JLabel now = new JLabel("Nothing playing");
         now.setAlignmentX(Component.LEFT_ALIGNMENT);
         panel.add(now);
+        JLabel roundTrip = new JLabel(nowPlaying.roundTripText());
+        roundTrip.setAlignmentX(Component.LEFT_ALIGNMENT);
+        panel.add(roundTrip);
 
         JPanel transport = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
         transport.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -374,8 +377,10 @@ public final class LpPlayerUi {
                         observed,
                         observed);
                 NowPlaying shown = snapshot.playing();
+                String timing = nowPlaying.roundTripText();
                 SwingUtilities.invokeLater(() -> {
                     now.setText(shown.text());
+                    roundTrip.setText(timing);
                 });
                 SideProgram.Action action = program.decide(down, shown, sideTimer.expired(), remaining);
                 int generation = sideGeneration.get();

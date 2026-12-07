@@ -17,16 +17,48 @@ public final class NowPlayingCliControl implements MediaControl, TrackSeek {
             COMMAND, "get", "title", "artist", "album", "elapsedTime", "duration", "playbackRate");
 
     private final CommandRunner runner;
+    private final NanoClock clock;
+    private volatile long lastRoundTripNanos = -1L;
 
     public NowPlayingCliControl() {
         this(new ProcessCommandRunner());
     }
 
     public NowPlayingCliControl(CommandRunner runner) {
+        this(runner, new SystemNanoClock());
+    }
+
+    public NowPlayingCliControl(CommandRunner runner, NanoClock clock) {
         if (runner == null) {
             throw new IllegalArgumentException("runner");
         }
+        if (clock == null) {
+            throw new IllegalArgumentException("clock");
+        }
         this.runner = runner;
+        this.clock = clock;
+    }
+
+    /**
+     * Milliseconds for the most recent {@code nowplaying-cli} call, or {@code -1} before the first one.
+     */
+    public long lastRoundTripMillis() {
+        long nanos = lastRoundTripNanos;
+        if (nanos < 0L) {
+            return -1L;
+        }
+        return nanos / 1_000_000L;
+    }
+
+    /**
+     * The latest round trip, for example {@code nowplaying: 73 ms}.
+     */
+    public String roundTripText() {
+        long millis = lastRoundTripMillis();
+        if (millis < 0L) {
+            return "nowplaying: —";
+        }
+        return "nowplaying: " + millis + " ms";
     }
 
     @Override
@@ -65,7 +97,7 @@ public final class NowPlayingCliControl implements MediaControl, TrackSeek {
     public PlaybackSnapshot snapshot() {
         CommandResult result;
         try {
-            result = runner.run(SNAPSHOT);
+            result = timed(SNAPSHOT);
         } catch (MissingCommandException ex) {
             return PlaybackSnapshot.none();
         }
@@ -79,7 +111,7 @@ public final class NowPlayingCliControl implements MediaControl, TrackSeek {
     public NowPlaying nowPlaying() {
         CommandResult result;
         try {
-            result = runner.run(GET);
+            result = timed(GET);
         } catch (MissingCommandException ex) {
             return NowPlaying.none();
         }
@@ -92,7 +124,7 @@ public final class NowPlayingCliControl implements MediaControl, TrackSeek {
     private void action(List<String> command, String name) {
         CommandResult result;
         try {
-            result = runner.run(command);
+            result = timed(command);
         } catch (MissingCommandException ex) {
             throw new IllegalStateException(
                     "nowplaying-cli is not installed. Install it with: " + INSTALL,
@@ -100,6 +132,19 @@ public final class NowPlayingCliControl implements MediaControl, TrackSeek {
         }
         if (result == null || result.exitCode() != 0) {
             throw new IllegalStateException("nowplaying-cli " + name + " failed: " + detail(result));
+        }
+    }
+
+    private CommandResult timed(List<String> command) {
+        long started = clock.nanoTime();
+        try {
+            return runner.run(command);
+        } finally {
+            long elapsed = clock.nanoTime() - started;
+            if (elapsed < 0L) {
+                elapsed = 0L;
+            }
+            lastRoundTripNanos = elapsed;
         }
     }
 

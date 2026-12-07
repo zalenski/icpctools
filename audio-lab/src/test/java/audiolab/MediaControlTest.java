@@ -141,6 +141,31 @@ public class MediaControlTest {
     }
 
     @Test
+    public void roundTripKeepsOnlyTheLatestCall() {
+        long[] now = new long[] {0L};
+        NanoClock clock = () -> {
+            long value = now[0];
+            now[0] = now[0] + 73_000_000L;
+            return value;
+        };
+        ScriptedCommands commands = new ScriptedCommands();
+        commands.respond(GET, 0, "Song\nArtist\nAlbum\n1\n2\n");
+        commands.respond(
+                List.of("nowplaying-cli", "get", "title", "artist", "album", "elapsedTime", "duration", "playbackRate"),
+                0,
+                "Song\nArtist\nAlbum\n1\n2\n1\n");
+        NowPlayingCliControl control = new NowPlayingCliControl(commands, clock);
+        assertEquals(-1L, control.lastRoundTripMillis());
+        assertEquals("nowplaying: —", control.roundTripText());
+        control.nowPlaying();
+        assertEquals(73L, control.lastRoundTripMillis());
+        assertEquals("nowplaying: 73 ms", control.roundTripText());
+        control.snapshot();
+        assertEquals(73L, control.lastRoundTripMillis());
+        assertEquals("nowplaying: 73 ms", control.roundTripText());
+    }
+
+    @Test
     public void transportFailureNamesTheTool() {
         ScriptedCommands commands = new ScriptedCommands();
         commands.missing("nowplaying-cli");
