@@ -108,7 +108,29 @@ public final class LpPlayerUi {
         String selected = PlaybackDevices.choose(original, playback);
         AudioFormat format = new AudioFormat(options.sampleRate, AudioFormat.DEFAULT_CHANNELS);
         JavaSoundSource source = openBlackHole(format, options.blackHole);
-        Effects effects = effects(format);
+        NowPlayingCliControl nowPlaying = new NowPlayingCliControl();
+        NowPlayingWatch watch = NowPlayingWatch.open(nowPlaying);
+        double delaySeconds = DelayLine.secondsFor(watch.eventsActive());
+        try {
+            startEngine(options, devices, original, playback, selected, format, source, nowPlaying, watch, delaySeconds);
+        } catch (RuntimeException ex) {
+            watch.close();
+            throw ex;
+        }
+    }
+
+    private static void startEngine(
+            Options options,
+            SystemAudioDevices devices,
+            String original,
+            List<String> playback,
+            String selected,
+            AudioFormat format,
+            JavaSoundSource source,
+            NowPlayingCliControl nowPlaying,
+            NowPlayingWatch watch,
+            double delaySeconds) {
+        Effects effects = effects(format, delaySeconds);
         LpEngine engine = new LpEngine(
                 source,
                 new ProcessorChain(effects.gate, effects.vu),
@@ -162,7 +184,20 @@ public final class LpPlayerUi {
         }
         String shownError = volumeError;
         SwingUtilities.invokeLater(() -> {
-            show(options, engine, effects, media, playback, selected, restore, audio, levels, shownError);
+            show(
+                    options,
+                    engine,
+                    effects,
+                    media,
+                    playback,
+                    selected,
+                    restore,
+                    audio,
+                    levels,
+                    shownError,
+                    nowPlaying,
+                    watch,
+                    delaySeconds);
         });
     }
 
@@ -202,14 +237,15 @@ public final class LpPlayerUi {
             OutputRestore restore,
             Thread audio,
             SystemOutputVolume levels,
-            String volumeError) {
+            String volumeError,
+            NowPlayingCliControl nowPlaying,
+            NowPlayingWatch watch,
+            double delaySeconds) {
         NanoClock clock = new SystemNanoClock();
         SideTimer sideTimer = new SideTimer(clock);
         PlayTime playTime = new PlayTime(clock);
         SideProgram program = new SideProgram();
         SidePerformer performer = new SidePerformer();
-        NowPlayingCliControl nowPlaying = new NowPlayingCliControl();
-        NowPlayingWatch watch = NowPlayingWatch.open(nowPlaying);
         AtomicInteger sideGeneration = new AtomicInteger();
         JFrame frame = new JFrame("LP Player");
         frame.setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
@@ -580,7 +616,8 @@ public final class LpPlayerUi {
                             new AudioFormat(options.sampleRate, AudioFormat.DEFAULT_CHANNELS),
                             elapsed,
                             trip,
-                            sincePoll);
+                            sincePoll,
+                            delaySeconds);
                     try {
                         performer.changeAlbum(
                                 media,
@@ -598,7 +635,8 @@ public final class LpPlayerUi {
                                     if (sideGeneration.get() == generation) {
                                         raise.run();
                                     }
-                                });
+                                },
+                                delaySeconds);
                     } catch (InterruptedException ex) {
                         Thread.currentThread().interrupt();
                         return;
@@ -778,7 +816,7 @@ public final class LpPlayerUi {
         return box;
     }
 
-    private static Effects effects(AudioFormat format) {
+    private static Effects effects(AudioFormat format, double delaySeconds) {
         VinylFrequencyResponse eq = new VinylFrequencyResponse(format);
         VinylMonoBass bass = new VinylMonoBass(format);
         VinylSaturation saturation = new VinylSaturation(format);
@@ -792,7 +830,7 @@ public final class LpPlayerUi {
         TransientShaper transients = new TransientShaper(format);
         CrestMeter crest = new CrestMeter(format);
         ProcessorChain chain = new ProcessorChain(eq, bass, saturation, noise, wow);
-        DelayLine delay = new DelayLine(format);
+        DelayLine delay = new DelayLine(format, delaySeconds);
         VolumeCompensation volume = new VolumeCompensation(
                 format,
                 new ProcessorChain(declipper, feedback, deesser, transients, chain, delay, crest));

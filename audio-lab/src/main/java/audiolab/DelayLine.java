@@ -4,9 +4,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Fixed delay, allocated once.
-     * The default is {@link #DEFAULT_SECONDS}, long enough that a track change
-     * noticed on the next now-playing round trip can be silenced before those
-     * samples reach the speakers.
+ * {@link #DEFAULT_SECONDS} is long enough that a track change noticed on the
+ * next now-playing poll can be silenced before those samples reach the speakers.
+ * {@link #EVENT_SECONDS} is the shorter line used when now-playing events are
+ * already running at startup.
  * Until the line is full, the block is silence. {@link #flush()} drops what is
  * buffered. {@link #silenceNewest(int)} zeroes only the newest frames, so older
  * audio still plays out. The audio thread applies both on the next
@@ -19,7 +20,15 @@ public final class DelayLine implements Processor {
      */
     public static final double DEFAULT_SECONDS = 0.2;
 
+    /**
+     * 0.05 s. Enough for a now-playing event to reach the audio thread, and
+     * short enough that a listener does not hear it as a delay.
+     * Polling keeps {@link #DEFAULT_SECONDS}.
+     */
+    public static final double EVENT_SECONDS = 0.05;
+
     private final AudioFormat format;
+    private final double seconds;
     private final int delayFrames;
     private final float[] line;
     private static final int NO_SILENCE = -1;
@@ -50,12 +59,28 @@ public final class DelayLine implements Processor {
             throw new IllegalArgumentException("seconds");
         }
         this.format = format;
+        this.seconds = seconds;
         this.delayFrames = (int) frames;
         this.line = new float[(int) samples];
     }
 
+    /**
+     * {@link #EVENT_SECONDS} when events are active, otherwise {@link #DEFAULT_SECONDS}.
+     * The window calls this once, before the chain is built.
+     */
+    public static double secondsFor(boolean eventsActive) {
+        if (eventsActive) {
+            return EVENT_SECONDS;
+        }
+        return DEFAULT_SECONDS;
+    }
+
     public int delayFrames() {
         return delayFrames;
+    }
+
+    public double seconds() {
+        return seconds;
     }
 
     /**

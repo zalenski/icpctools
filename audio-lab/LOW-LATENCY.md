@@ -1,6 +1,6 @@
 # Low latency
 
-Notes on where the delay is, and what to try next. Nothing in the later sections is built yet. The numbers are design targets, not a measurement from one machine.
+Notes on where the delay is, and what to try next. The live now-playing sources and the shorter delay line are in place. The buffer measurement and the native I/O path are not. The numbers are design targets, not a measurement from one machine.
 
 The path today is capture, the LP chain, then one or two playback devices. At 48 kHz the capture line and each playback line are 1024 frames, about 21 ms. The processing block is 256 frames, about 5 ms.
 
@@ -9,7 +9,7 @@ The path today is capture, the LP chain, then one or two playback devices. At 48
 Most of the wait is on purpose.
 
 - **Capture buffer.** Java Sound's input line. About 21 ms at the current size.
-- **Delay line.** `DelayLine` is 0.2 s. It exists so a track change seen on the next now-playing poll can be silenced before those samples reach the speakers. This is the largest piece by far.
+- **Delay line.** `DelayLine` is 0.2 s while now-playing is polled, and 0.05 s when `media-control` or the Swift helper is already running at startup. It exists so a track change can be silenced before those samples reach the speakers. With polling, this is the largest piece by far.
 - **Output buffer.** One line for the main device, and a second if Right channel is set. Each is about 21 ms. Drift correction aims at half of that, so the resampler has room to work.
 - **BlackHole.** The driver has its own buffer. Audio MIDI Setup can change it.
 - **After Java.** Bluetooth is often 150–250 ms. AirPlay is often 1–2 s. Those delays sit in the same stream as the needle drop and the side change, so they do not throw that sync off. They only move the whole mix later relative to the phone's screen.
@@ -24,7 +24,7 @@ Left against right is a different problem from "is the music late."
 
 Picture against sound is much looser. ITU-R BT.1359 puts the threshold of detectability near 45 ms of audio early and 125 ms of audio late. People still accept audio that is late by roughly 100–125 ms. A chain of 30–50 ms is fine even with video. For music alone, tens of milliseconds is essentially unnoticeable.
 
-The Right delay slider is for the first case. The 0.2 s delay line is for the second, and it is larger than it needs to be once now-playing is no longer polled.
+The Right delay slider is for the first case. The delay line is for the second. At 0.05 s it sits where a listener does not hear it as a delay. At 0.2 s it is still the piece that stands out.
 
 ## Margin, once drift is corrected
 
@@ -48,20 +48,21 @@ Three things set that floor.
 - Thread priority. Java on macOS cannot set a real-time I/O priority.
 - JIT warm-up. The first seconds are the uneven ones.
 
-Java is fine for this player. The 0.2 s delay line, not the runtime, is what a listener would notice.
+Java is fine for this player. The delay line, not the runtime, is what a listener would notice, and with a live source it is 0.05 s.
 
 ## Drop the poll
 
-The delay line is sized for a now-playing round trip. Replace the poll with events and it can shrink.
+The delay line is sized for a now-playing round trip. A live source replaces the poll, and the line shrinks to 0.05 s.
 
-First step: a small Swift helper. It writes one JSON object per line to stdout whenever the track or the play state changes. Java reads that pipe.
+The player tries three sources, and stays on the first one that works:
 
-Two sources, in the helper:
+1. **`media-control stream`.** Every app. This is [ungive/media-control](https://github.com/ungive/media-control), which drives [mediaremote-adapter](https://github.com/ungive/mediaremote-adapter) through Apple-signed `/usr/bin/perl`. `media-control test` must exit 0 before the stream starts. Each line is JSON. Java passes `--no-artwork --micros` and folds a `diff` line into the current track.
+2. **Swift helper.** Spotify and Music only, via the distributed notifications `com.spotify.client.PlaybackStateChanged` and `com.apple.Music.playerInfo`. No entitlements. Build steps are in `MAC-SETUP.md`.
+3. **`nowplaying-cli` polling.** The previous path.
 
-- **Per app, no entitlement.** Distributed notifications `com.spotify.client.PlaybackStateChanged` and `com.apple.Music.playerInfo`. They carry the track and the position.
-- **Any app.** MediaRemote now-playing notifications, the same private route `nowplaying-cli` uses. macOS 15.4 restricted that API for processes that are not Apple's. The helper should try it behind a flag and keep going if the call is refused.
+Opening MediaRemote with `dlopen` from our own binary does not work on macOS 15.4 or later. Those reads are entitlement-gated, and only a process whose bundle id starts with `com.apple.` is allowed. The adapter is an undocumented workaround. Apple may close it. It is reported working from macOS 15.4 through macOS 26 and macOS 27.
 
-With an event instead of a poll, the delay line only has to cover the time from the notification to the audio thread. That is much less than 0.2 s.
+The 0.05 s delay is chosen once, when the window opens. If the live source dies after that, the player falls back and the delay stays 0.05 s. The window shows `media-control`, `events`, or `polling`, and the milliseconds from the event timestamp to when Java handled the line.
 
 ## Later, and not yet
 

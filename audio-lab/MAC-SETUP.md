@@ -18,7 +18,39 @@ brew install nowplaying-cli
 
 `switchaudio-osx` provides `SwitchAudioSource`, which the player uses to remember, switch, and restore the system output.
 
-`nowplaying-cli` reads Now Playing and sends play and pause for the app that is playing. Newer macOS versions may restrict it. The player then uses AppleScript for Spotify or Music.
+`nowplaying-cli` reads Now Playing and sends play and pause for the app that is playing. Newer macOS versions may restrict it. The player then uses AppleScript for Spotify or Music. Play, pause, and seek still use this tool. Track changes prefer the live sources below.
+
+```bash
+brew tap ungive/media-control
+brew install media-control
+```
+
+## Now-playing events
+
+The window tries three sources, and stays on the first that works.
+
+1. `media-control stream`, for every app.
+2. The Swift helper, for Spotify and Music.
+3. `nowplaying-cli`, polled.
+
+`media-control` is [ungive/media-control](https://github.com/ungive/media-control). It runs [mediaremote-adapter](https://github.com/ungive/mediaremote-adapter) through Apple-signed `/usr/bin/perl`. At startup the player runs `media-control test`. Exit 0 means the adapter can read Now Playing, and the player then starts `media-control stream --no-artwork --micros`. Each line is JSON. A `diff` line updates the previous track. The label reads `media-control: N ms`, the time from that line's timestamp to when Java handled it.
+
+This adapter is an undocumented workaround. Apple may close it. It is reported working on macOS 15.4 through macOS 26 and macOS 27. Calling MediaRemote with `dlopen` from our own binary does not work on 15.4 or later: the reads are entitlement-gated, and only a `com.apple.*` bundle id is allowed. `media-control test` can briefly show a fake Now Playing item when nothing else is playing. That probe runs once, before the stream.
+
+If the test fails, or the stream exits, the player starts the Swift helper when it has been built:
+
+```bash
+cd audio-lab/helpers/nowplaying-events
+swift build -c release
+```
+
+`swiftc -O -o NowPlayingEvents Sources/NowPlayingEvents/main.swift` from that directory also works. The binary is `helpers/nowplaying-events/.build/release/NowPlayingEvents`. The player finds it from `audio-lab` or from the repo root. `AUDIOLAB_NOWPLAYING_EVENTS` can point at another path. `AUDIOLAB_MEDIA_CONTROL` can point at another `media-control` binary.
+
+The helper listens for `com.spotify.client.PlaybackStateChanged` and `com.apple.Music.playerInfo`. No entitlements. It prints one JSON line per change and exits when its stdin closes, which is when the player quits. There is no initial line until Spotify or Music changes. The label then reads `events: N ms`.
+
+If that binary is missing or it exits, the label reads `polling: N ms` and the window uses `nowplaying-cli` for the rest of the session.
+
+When `media-control` or the helper is running at startup, the delay line is 50 ms instead of 200 ms. The length is fixed when the window opens. If the live source dies later, polling resumes and the delay stays at 50 ms.
 
 ## Install BlackHole
 
@@ -104,7 +136,7 @@ Each vinyl effect has a checkbox. They start on, except Scratch. Bypass turns th
 
 The window stays silent until the needle is dropped: no music and no vinyl noise, the way a turntable is quiet with the needle up. Needle drop lowers it, pauses the player, and plays a soft low thump plus a short muffled click. There is no separate crackle burst. The wait (the spinner, default 1.5 seconds) is the lead-in groove: the chain's own surface noise on silence, then the track plays. The Needle slider trims that thump and click, and the lift, from -24 dB to +12 dB. 0 dB is the default. Lift needle fades the music and surface noise out over 30 ms, plays a softer low-passed click and a small thump, then goes silent. The same fade runs when a side or an album ends. Play/Pause toggles the player.
 
-A side is 20 minutes, about one side of a 12-inch LP. Single (45) shortens that to 4.5 minutes and sets the platter to 45 rpm, so the scratch comes around every 1.33 seconds instead of 1.8. When the side time has passed, the window does not guess the end of the track. It polls back to back, about one `nowplaying-cli` round trip apart, and the next track runs out the same way as an album change. That run-out estimates how much of the new track is already in the delay. A known elapsed time uses that time, plus half the measured round trip, plus a short margin. If the elapsed time is missing or zero, the estimate is the time since the previous successful poll, plus the whole round trip, plus the margin, and it is never longer than the 0.2 s delay. It clears that newest part of the delay, so the old album plays out and the new snippet is silence. Capture then stays silent while the needle is still down, and surface noise keeps running like a run-out groove. The window pauses, seeks the new track to 0 when `nowplaying-cli` can, waits the needle delay, and lifts. The chain delays the speakers by 0.2 seconds. Play time, at the bottom, counts down from the value set when the slider is released, up to 7 hours, and the knob eases back toward 0. While it is above zero, a side end or an album change does not pause or lift the needle. At zero the usual rules apply again. The side timer is not reset, so a side that already ran out ends on the next track. The now-playing line comes from `nowplaying-cli`. It polls about once a second until the side has run out. Progress is `elapsedTime` plus the time since that reading's timestamp, times the playback rate. If the timestamp or the rate is missing, the window counts from the last track change it saw.
+A side is 20 minutes, about one side of a 12-inch LP. Single (45) shortens that to 4.5 minutes and sets the platter to 45 rpm, so the scratch comes around every 1.33 seconds instead of 1.8. When the side time has passed, the window does not guess the end of the track. It polls back to back, about one `nowplaying-cli` round trip apart, and the next track runs out the same way as an album change. That run-out estimates how much of the new track is already in the delay. A known elapsed time uses that time, plus half the measured round trip, plus a short margin. If the elapsed time is missing or zero, the estimate is the time since the previous successful poll, plus the whole round trip, plus the margin, and it is never longer than the delay in use (0.2 s, or 0.05 s when a live source was active at startup). It clears that newest part of the delay, so the old album plays out and the new snippet is silence. Capture then stays silent while the needle is still down, and surface noise keeps running like a run-out groove. The window pauses, seeks the new track to 0 when `nowplaying-cli` can, waits the needle delay, and lifts. The chain delays the speakers by 0.2 seconds, or by 0.05 seconds when media-control or the Swift helper is running at startup. Play time, at the bottom, counts down from the value set when the slider is released, up to 7 hours, and the knob eases back toward 0. While it is above zero, a side end or an album change does not pause or lift the needle. At zero the usual rules apply again. The side timer is not reset, so a side that already ran out ends on the next track. The now-playing line prefers `media-control stream`, then the Swift helper, then `nowplaying-cli`. Polling is about once a second until the side has run out. A live source waits for the next JSON line instead. Progress is `elapsedTime` plus the time since that reading's timestamp, times the playback rate. If the timestamp or the rate is missing, the window counts from the last track change it saw.
 
 The first capture still needs the Microphone permission below, because BlackHole is an input.
 

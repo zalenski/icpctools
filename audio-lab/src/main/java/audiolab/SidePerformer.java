@@ -17,7 +17,19 @@ public final class SidePerformer {
 
     public void endSide(MediaControl media, Clock clock, double needleWaitSeconds, Runnable lift)
             throws InterruptedException {
-        finish(media, clock, needleWaitSeconds, null, null, lift);
+        endSide(media, clock, needleWaitSeconds, lift, DelayLine.DEFAULT_SECONDS);
+    }
+
+    /**
+     * Same ending, but the wait is at least {@code delaySeconds} so that delay can empty.
+     */
+    public void endSide(
+            MediaControl media,
+            Clock clock,
+            double needleWaitSeconds,
+            Runnable lift,
+            double delaySeconds) throws InterruptedException {
+        finish(media, clock, needleWaitSeconds, null, null, lift, delaySeconds);
     }
 
     /**
@@ -33,7 +45,24 @@ public final class SidePerformer {
         if (seek == null || boundary == null) {
             throw new IllegalArgumentException("changeAlbum");
         }
-        finish(media, clock, needleWaitSeconds, seek, boundary, lift);
+        changeAlbum(media, clock, needleWaitSeconds, seek, boundary, lift, DelayLine.DEFAULT_SECONDS);
+    }
+
+    /**
+     * Same album change, but the wait is at least {@code delaySeconds}.
+     */
+    public void changeAlbum(
+            MediaControl media,
+            Clock clock,
+            double needleWaitSeconds,
+            TrackSeek seek,
+            Runnable boundary,
+            Runnable lift,
+            double delaySeconds) throws InterruptedException {
+        if (seek == null || boundary == null) {
+            throw new IllegalArgumentException("changeAlbum");
+        }
+        finish(media, clock, needleWaitSeconds, seek, boundary, lift, delaySeconds);
     }
 
     /**
@@ -42,10 +71,22 @@ public final class SidePerformer {
      * plus {@link #ALBUM_MARGIN_SECONDS}.
      * Elapsed time of zero, or none at all, uses the time since the previous
      * successful poll, plus the whole round trip, plus the margin.
-     * That estimate is never longer than {@link DelayLine#DEFAULT_SECONDS}.
+     * That estimate is never longer than {@code limitSeconds}
+     * ({@link DelayLine#DEFAULT_SECONDS} for the four-argument form).
      * An unknown round trip or poll gap counts as zero.
      */
     public static double albumSeconds(Double elapsedSeconds, long roundTripNanos, long sincePollNanos) {
+        return albumSeconds(elapsedSeconds, roundTripNanos, sincePollNanos, DelayLine.DEFAULT_SECONDS);
+    }
+
+    public static double albumSeconds(
+            Double elapsedSeconds,
+            long roundTripNanos,
+            long sincePollNanos,
+            double limitSeconds) {
+        if (!Double.isFinite(limitSeconds) || limitSeconds <= 0.0) {
+            throw new IllegalArgumentException("limit");
+        }
         double trip = 0.0;
         if (roundTripNanos > 0L) {
             trip = roundTripNanos / 1_000_000_000.0;
@@ -58,8 +99,8 @@ public final class SidePerformer {
             since = sincePollNanos / 1_000_000_000.0;
         }
         double seconds = since + trip + ALBUM_MARGIN_SECONDS;
-        if (seconds > DelayLine.DEFAULT_SECONDS) {
-            seconds = DelayLine.DEFAULT_SECONDS;
+        if (seconds > limitSeconds) {
+            seconds = limitSeconds;
         }
         return seconds;
     }
@@ -72,10 +113,19 @@ public final class SidePerformer {
             Double elapsedSeconds,
             long roundTripNanos,
             long sincePollNanos) {
+        return albumFrames(format, elapsedSeconds, roundTripNanos, sincePollNanos, DelayLine.DEFAULT_SECONDS);
+    }
+
+    public static int albumFrames(
+            AudioFormat format,
+            Double elapsedSeconds,
+            long roundTripNanos,
+            long sincePollNanos,
+            double limitSeconds) {
         if (format == null) {
             throw new IllegalArgumentException("format");
         }
-        double seconds = albumSeconds(elapsedSeconds, roundTripNanos, sincePollNanos);
+        double seconds = albumSeconds(elapsedSeconds, roundTripNanos, sincePollNanos, limitSeconds);
         if (!Double.isFinite(seconds) || seconds <= 0.0) {
             return 0;
         }
@@ -92,12 +142,16 @@ public final class SidePerformer {
             double needleWaitSeconds,
             TrackSeek seek,
             Runnable boundary,
-            Runnable lift) throws InterruptedException {
+            Runnable lift,
+            double delaySeconds) throws InterruptedException {
         if (media == null || clock == null || lift == null) {
             throw new IllegalArgumentException("endSide");
         }
         if (!Double.isFinite(needleWaitSeconds) || needleWaitSeconds < 0.0) {
             throw new IllegalArgumentException("wait");
+        }
+        if (!Double.isFinite(delaySeconds) || delaySeconds <= 0.0) {
+            throw new IllegalArgumentException("delay");
         }
         if (boundary != null) {
             boundary.run();
@@ -115,7 +169,7 @@ public final class SidePerformer {
             }
         }
         long wait = Math.round(needleWaitSeconds * 1_000_000_000.0);
-        long floor = Math.round(DelayLine.DEFAULT_SECONDS * 1_000_000_000.0);
+        long floor = Math.round(delaySeconds * 1_000_000_000.0);
         if (wait < floor) {
             wait = floor;
         }

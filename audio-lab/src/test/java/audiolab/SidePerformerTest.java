@@ -91,6 +91,25 @@ public class SidePerformerTest {
     }
 
     @Test
+    public void eventDelayCapsTheUnknownEstimateAndTheRunOut() throws InterruptedException {
+        assertEquals(
+                DelayLine.EVENT_SECONDS,
+                SidePerformer.albumSeconds(null, 2_000_000_000L, 2_000_000_000L, DelayLine.EVENT_SECONDS),
+                0.0);
+        assertEquals(DelayLine.EVENT_SECONDS, DelayLine.secondsFor(true), 0.0);
+        assertEquals(DelayLine.DEFAULT_SECONDS, DelayLine.secondsFor(false), 0.0);
+        long[] slept = new long[1];
+        new SidePerformer().endSide(media(new ArrayList<>()), nanos -> {
+            slept[0] = nanos;
+        }, 0.0, () -> {
+        }, DelayLine.EVENT_SECONDS);
+        assertEquals(Math.round(DelayLine.EVENT_SECONDS * 1_000_000_000.0), slept[0]);
+        assertThrows(IllegalArgumentException.class, () -> {
+            SidePerformer.albumSeconds(null, 0L, 0L, 0.0);
+        });
+    }
+
+    @Test
     public void pauseAndSeekFailuresStillLift() throws InterruptedException {
         List<String> events = new ArrayList<>();
         MediaControl failing = new MediaControl() {
