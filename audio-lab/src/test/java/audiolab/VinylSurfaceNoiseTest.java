@@ -143,6 +143,28 @@ public class VinylSurfaceNoiseTest {
     }
 
     @Test
+    public void fortyFiveRpmShortensTheRevolution() {
+        assertEquals(1.8, VinylSurfaceNoise.revolutionSeconds(VinylSurfaceNoise.RPM_33), 1e-12);
+        assertEquals(60.0 / 45.0, VinylSurfaceNoise.revolutionSeconds(VinylSurfaceNoise.RPM_45), 1e-12);
+        VinylSurfaceNoise effect = noise(3L, 0.0, 0.0, 0.0, true);
+        assertEquals(VinylSurfaceNoise.RPM_33, effect.rpm(), 0.0);
+        effect.setRpm(VinylSurfaceNoise.RPM_45);
+        assertEquals(VinylSurfaceNoise.RPM_45, effect.rpm(), 0.0);
+        int period = (int) Math.round(SAMPLE_RATE * VinylSurfaceNoise.revolutionSeconds(VinylSurfaceNoise.RPM_45));
+        assertEquals(0, countClicks(effect, period - 1, 0.15));
+        VinylSurfaceNoise later = noise(3L, 0.0, 0.0, 0.0, true);
+        later.setRpm(78.0);
+        int shellac = (int) Math.round(SAMPLE_RATE * VinylSurfaceNoise.revolutionSeconds(78.0));
+        assertEquals(1, countClicks(later, shellac, 0.15));
+        assertThrows(IllegalArgumentException.class, () -> {
+            effect.setRpm(0.0);
+        });
+        assertThrows(IllegalArgumentException.class, () -> {
+            effect.setRpm(Double.NaN);
+        });
+    }
+
+    @Test
     public void rejectsBadArguments() {
         assertThrows(IllegalArgumentException.class, () -> {
             new VinylSurfaceNoise(null);

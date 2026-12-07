@@ -4,10 +4,11 @@ package audiolab;
  * Vinyl surface noise: filtered hiss, random crackle, and an optional once-per-revolution scratch.
  * Most of the hiss and every dust click is shared by the channels, with a smaller independent part,
  * the way one dust particle is heard in both groove walls. About one click in fifteen is several times
- * louder. The scratch is a tick every {@code 1.8} s (33 1/3 rpm) and is off unless turned on.
+ * louder. The scratch is one tick per revolution, {@code 1.8} s at 33 1/3 rpm, and is off unless turned on.
+ * {@link #setRpm(double)} changes that period. 45 rpm is {@code 60/45} s, about {@code 1.33} s.
  * The generator is the same 48-bit LCG as {@link NoiseSource}, so a seed repeats exactly.
  * {@link #setHissLevel(double)}, {@link #setCrackleLevel(double)}, {@link #setCrackleRate(double)},
- * and {@link #setScratch(boolean)} are safe to call while {@link #process(float[], int)} runs.
+ * {@link #setScratch(boolean)}, and {@link #setRpm(double)} are safe to call while {@link #process(float[], int)} runs.
  * Bypass copies the next block through unchanged and does not advance the generator.
  * {@code process} does not allocate.
  */
@@ -15,6 +16,10 @@ public final class VinylSurfaceNoise implements Processor {
     public static final double DEFAULT_HISS = 0.008;
     public static final double DEFAULT_CRACKLE = 0.1;
     public static final double DEFAULT_CRACKLE_RATE = 12.0;
+    /** 33 1/3 revolutions per minute. One revolution is {@link #SCRATCH_PERIOD_SECONDS}. */
+    public static final double RPM_33 = 100.0 / 3.0;
+    /** A 7-inch single. One revolution is {@code 60/45} seconds. */
+    public static final double RPM_45 = 45.0;
     public static final double SCRATCH_PERIOD_SECONDS = 1.8;
     public static final long DEFAULT_SEED = 1L;
     public static final double MAX_LEVEL = 1.0;
@@ -42,7 +47,8 @@ public final class VinylSurfaceNoise implements Processor {
     private final double[] channelEnv;
     private final float hissScale;
     private final double decay;
-    private final long scratchPeriod;
+    private volatile long scratchPeriod;
+    private volatile double rpm;
     private long state;
     private double sharedEnv;
     private double scratchEnv;
@@ -93,12 +99,9 @@ public final class VinylSurfaceNoise implements Processor {
         }
         this.hissScale = hissScale(sampleRate, cutoff, q);
         this.decay = Math.exp(-1.0 / (sampleRate * DECAY_SECONDS));
-        long period = Math.round(sampleRate * SCRATCH_PERIOD_SECONDS);
-        if (period < 1L) {
-            period = 1L;
-        }
-        this.scratchPeriod = period;
-        this.scratchCountdown = period;
+        this.rpm = RPM_33;
+        this.scratchPeriod = periodFor(sampleRate, RPM_33);
+        this.scratchCountdown = this.scratchPeriod;
         this.scratch = scratch;
     }
 
@@ -119,6 +122,38 @@ public final class VinylSurfaceNoise implements Processor {
 
     public void setScratch(boolean scratch) {
         this.scratch = scratch;
+    }
+
+    /**
+     * Platter speed. The scratch period becomes one revolution, {@code 60 / rpm} seconds.
+     * 78 rpm is a later control; this method already accepts it.
+     */
+    public void setRpm(double rpm) {
+        long period = periodFor(format.sampleRate(), rpm);
+        this.rpm = rpm;
+        this.scratchPeriod = period;
+    }
+
+    public double rpm() {
+        return rpm;
+    }
+
+    /**
+     * Seconds for one revolution at {@code rpm}. 33 1/3 rpm is 1.8 s. 45 rpm is 1.333... s.
+     */
+    public static double revolutionSeconds(double rpm) {
+        if (!Double.isFinite(rpm) || rpm <= 0.0) {
+            throw new IllegalArgumentException("rpm");
+        }
+        return 60.0 / rpm;
+    }
+
+    private static long periodFor(double sampleRate, double rpm) {
+        long period = Math.round(sampleRate * revolutionSeconds(rpm));
+        if (period < 1L) {
+            period = 1L;
+        }
+        return period;
     }
 
     public void setBypassed(boolean bypassed) {
@@ -169,6 +204,10 @@ public final class VinylSurfaceNoise implements Processor {
             probability = 1.0;
         }
         boolean scratchNow = scratch;
+        long period = scratchPeriod;
+        if (scratchCountdown > period) {
+            scratchCountdown = period;
+        }
         int index = 0;
         for (int frame = 0; frame < frames; frame++) {
             float shared = hissScale * sharedHiss.process(nextSigned());
@@ -192,7 +231,7 @@ public final class VinylSurfaceNoise implements Processor {
                         tick = -tick;
                     }
                     scratchEnv += tick;
-                    scratchCountdown = scratchPeriod;
+                    scratchCountdown = period;
                 }
             }
             sharedEnv *= decay;

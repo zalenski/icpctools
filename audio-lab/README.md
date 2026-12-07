@@ -174,7 +174,7 @@ The wrapper downloads Gradle 8.12.1 on first use. A JDK that already has Gradle 
    - **Frequency response** (done): `VinylFrequencyResponse`, plus shared `Biquad` and `SmoothedParameter`. `--vinyl-eq` in `ListenDemo`. Each processor has its own bypass.
    - **Mono bass** (done): `VinylMonoBass`. Lows sum to mono around a 150 Hz crossover; highs keep about -25 dB of crosstalk. `--vinyl-bass` in `ListenDemo`.
    - **Saturation** (done): `VinylSaturation`. Asymmetric soft clip, drive, mix, and an inner-groove side position. `--vinyl-sat` in `ListenDemo`.
-   - **Surface noise** (done): `VinylSurfaceNoise`. Filtered hiss, correlated crackle, occasional pops, and an optional 33 1/3 rpm scratch. `--vinyl-noise` in `ListenDemo`.
+   - **Surface noise** (done): `VinylSurfaceNoise`. Filtered hiss, correlated crackle, occasional pops, and an optional once-per-revolution scratch. The default is 33 1/3 rpm (1.8 s). `setRpm` selects 45 rpm (1.33 s) or another speed. `--vinyl-noise` in `ListenDemo`.
    - **Wow and flutter** (done): `VinylWowFlutter`. Modulated Hermite delay, wow at 33 1/3 rpm and flutter around 4–10 Hz. `--vinyl-wow` in `ListenDemo`.
    - **Chain bypass** (done): `ProcessorChain.setBypassed`. Enter in `ListenDemo` toggles it. `--vinyl` enables the whole chain.
    - **Mac player** (done): `LpPlayerUi` via `./gradlew runPlayer` or `ant runPlayer`. System output moves to BlackHole for the session and is restored on quit. The chain is silent until the needle drops, and silent again when it is lifted. Needle drop pauses, plays a short thump and crackle, waits, then plays.
