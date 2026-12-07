@@ -9,13 +9,14 @@ import javax.sound.sampled.SourceDataLine;
  * {@code bufferFrames} is both the line buffer and the largest block {@link #write} accepts.
  * A null mixer name selects the platform default output.
  */
-public final class JavaSoundSink implements AudioSink, AutoCloseable {
+public final class JavaSoundSink implements AudioSink, PlaybackClock, AutoCloseable {
     private final AudioFormat format;
     private final PcmEncoding encoding;
     private final SourceDataLine line;
     private final byte[] bytes;
     private final int frameBytes;
     private final int bufferFrames;
+    private volatile long framesWritten;
     private boolean closed;
 
     public JavaSoundSink(AudioFormat format, PcmEncoding encoding, int bufferFrames, String mixerName) {
@@ -43,8 +44,25 @@ public final class JavaSoundSink implements AudioSink, AutoCloseable {
         return encoding;
     }
 
+    @Override
     public int bufferFrames() {
         return bufferFrames;
+    }
+
+    @Override
+    public long framesWritten() {
+        return framesWritten;
+    }
+
+    /**
+     * Frames the device has rendered. This is {@code SourceDataLine.getLongFramePosition()}.
+     */
+    @Override
+    public long framesPlayed() {
+        if (closed) {
+            throw new IllegalStateException("sink is closed");
+        }
+        return line.getLongFramePosition();
     }
 
     @Override
@@ -72,6 +90,7 @@ public final class JavaSoundSink implements AudioSink, AutoCloseable {
             }
             offset += wrote;
         }
+        framesWritten += frames;
     }
 
     /**

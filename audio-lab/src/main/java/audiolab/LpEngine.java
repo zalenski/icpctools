@@ -37,6 +37,12 @@ public final class LpEngine implements Runnable {
     private volatile boolean inputSilent;
     private volatile String status = "starting";
     private volatile Throwable failure;
+    private long inputFrames;
+    private volatile double mainDriftPpm = Double.NaN;
+    private volatile double mainFillMillis = Double.NaN;
+    private volatile double rightDriftPpm = Double.NaN;
+    private volatile double rightFillMillis = Double.NaN;
+    private volatile boolean rightClockActive;
 
     public LpEngine(
             AudioSource source,
@@ -140,6 +146,31 @@ public final class LpEngine implements Runnable {
         return rightName.get();
     }
 
+    /** Output clock minus the capture clock, in parts per million. NaN while the window fills. */
+    public double mainDriftPpm() {
+        return mainDriftPpm;
+    }
+
+    /** Smoothed playback-buffer level for the main output, in milliseconds. */
+    public double mainFillMillis() {
+        return mainFillMillis;
+    }
+
+    /** Same as {@link #mainDriftPpm()} for the right-channel device. NaN when that device is off. */
+    public double rightDriftPpm() {
+        return rightDriftPpm;
+    }
+
+    /** Smoothed playback-buffer level for the right-channel device, in milliseconds. */
+    public double rightFillMillis() {
+        return rightFillMillis;
+    }
+
+    /** True while a second device is open and being measured. */
+    public boolean rightClockActive() {
+        return rightClockActive;
+    }
+
     public String status() {
         return status;
     }
@@ -215,6 +246,11 @@ public final class LpEngine implements Runnable {
                         current = want;
                         currentRight = wantRight;
                         status = outputStatus(current, currentRight);
+                        mainDriftPpm = Double.NaN;
+                        mainFillMillis = Double.NaN;
+                        rightDriftPpm = Double.NaN;
+                        rightFillMillis = Double.NaN;
+                        rightClockActive = false;
                     }
                 }
                 if (sink instanceof SplitOutput) {
@@ -262,7 +298,11 @@ public final class LpEngine implements Runnable {
                     }
                 }
                 chain.process(block, frames);
+                long captured = capturedFrames(frames);
+                long now = System.nanoTime();
+                noteInput(sink, captured, now);
                 sink.write(block, frames);
+                publishClocks(sink);
             }
         } catch (RuntimeException ex) {
             if (running) {
@@ -295,17 +335,68 @@ public final class LpEngine implements Runnable {
         }
     }
 
+    private long capturedFrames(int frames) {
+        if (source instanceof CaptureClock) {
+            return ((CaptureClock) source).framesRead();
+        }
+        inputFrames += frames;
+        return inputFrames;
+    }
+
+    private static void noteInput(AudioSink sink, long captured, long nanos) {
+        if (sink instanceof SplitOutput) {
+            ((SplitOutput) sink).noteInput(captured, nanos);
+            return;
+        }
+        if (sink instanceof OutputMeter) {
+            ((OutputMeter) sink).noteInput(captured, nanos);
+        }
+    }
+
+    private void publishClocks(AudioSink sink) {
+        if (sink instanceof SplitOutput) {
+            SplitOutput split = (SplitOutput) sink;
+            mainDriftPpm = split.leftDriftPpm();
+            mainFillMillis = split.leftFillMillis();
+            if (split.rightMeasured()) {
+                rightDriftPpm = split.rightDriftPpm();
+                rightFillMillis = split.rightFillMillis();
+                rightClockActive = true;
+            } else {
+                rightDriftPpm = Double.NaN;
+                rightFillMillis = Double.NaN;
+                rightClockActive = false;
+            }
+            return;
+        }
+        if (sink instanceof OutputMeter) {
+            OutputMeter meter = (OutputMeter) sink;
+            mainDriftPpm = meter.driftPpm();
+            mainFillMillis = meter.fillMillis();
+        }
+        rightDriftPpm = Double.NaN;
+        rightFillMillis = Double.NaN;
+        rightClockActive = false;
+    }
+
+    private AudioSink measure(AudioSink sink) {
+        if (sink instanceof PlaybackClock) {
+            return new OutputMeter(sink, (PlaybackClock) sink);
+        }
+        return sink;
+    }
+
     private AudioSink openOutput(String leftName, String rightName) {
         if (rightName == null || rightName.isEmpty()) {
-            return sinks.open(leftName);
+            return measure(sinks.open(leftName));
         }
         if (ListenDemo.isBlackHole(rightName)) {
             throw new IllegalArgumentException("output must not be BlackHole");
         }
-        AudioSink left = sinks.open(leftName);
+        AudioSink left = measure(sinks.open(leftName));
         AudioSink right;
         try {
-            right = sinks.open(rightName);
+            right = measure(sinks.open(rightName));
         } catch (RuntimeException ex) {
             closeQuietly(left);
             throw ex;
@@ -391,6 +482,47 @@ public final class LpEngine implements Runnable {
 
         private void apply(double millis) {
             applyRightDelay(split, millis);
+        }
+
+        private void noteInput(long captured, long nanos) {
+            if (left instanceof OutputMeter) {
+                ((OutputMeter) left).noteInput(captured, nanos);
+            }
+            if (right instanceof OutputMeter) {
+                ((OutputMeter) right).noteInput(captured, nanos);
+            }
+        }
+
+        private double leftDriftPpm() {
+            if (left instanceof OutputMeter) {
+                return ((OutputMeter) left).driftPpm();
+            }
+            return Double.NaN;
+        }
+
+        private double leftFillMillis() {
+            if (left instanceof OutputMeter) {
+                return ((OutputMeter) left).fillMillis();
+            }
+            return Double.NaN;
+        }
+
+        private boolean rightMeasured() {
+            return right instanceof OutputMeter;
+        }
+
+        private double rightDriftPpm() {
+            if (right instanceof OutputMeter) {
+                return ((OutputMeter) right).driftPpm();
+            }
+            return Double.NaN;
+        }
+
+        private double rightFillMillis() {
+            if (right instanceof OutputMeter) {
+                return ((OutputMeter) right).fillMillis();
+            }
+            return Double.NaN;
         }
 
         @Override

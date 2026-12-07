@@ -8,7 +8,7 @@ import javax.sound.sampled.TargetDataLine;
  * Partial line reads are accumulated until a whole frame is available.
  * The byte buffer is allocated once. A null mixer name selects the platform default input.
  */
-public final class JavaSoundSource implements AudioSource, AutoCloseable {
+public final class JavaSoundSource implements AudioSource, CaptureClock, AutoCloseable {
     private final AudioFormat format;
     private final PcmEncoding encoding;
     private final TargetDataLine line;
@@ -16,6 +16,7 @@ public final class JavaSoundSource implements AudioSource, AutoCloseable {
     private final int frameBytes;
     private final int bufferFrames;
     private int filled;
+    private volatile long framesRead;
     private boolean closed;
 
     public JavaSoundSource(AudioFormat format, PcmEncoding encoding, int bufferFrames, String mixerName) {
@@ -47,6 +48,14 @@ public final class JavaSoundSource implements AudioSource, AutoCloseable {
         return bufferFrames;
     }
 
+    /**
+     * Frames {@link #read} has returned since the line opened. This is the capture clock.
+     */
+    @Override
+    public long framesRead() {
+        return framesRead;
+    }
+
     @Override
     public int read(float[] buffer) {
         if (closed) {
@@ -75,6 +84,7 @@ public final class JavaSoundSource implements AudioSource, AutoCloseable {
             System.arraycopy(bytes, used, bytes, 0, leftover);
         }
         filled = leftover;
+        framesRead += frames;
         return frames;
     }
 

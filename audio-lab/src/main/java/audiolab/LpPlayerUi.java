@@ -355,6 +355,9 @@ public final class LpPlayerUi {
         JLabel status = new JLabel(engine.status());
         status.setAlignmentX(Component.LEFT_ALIGNMENT);
         panel.add(status);
+        JLabel driftLabel = new JLabel(DriftText.line(Double.NaN, Double.NaN, false, Double.NaN, Double.NaN));
+        driftLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
+        panel.add(driftLabel);
         JLabel volumeLabel = new JLabel(SystemOutputVolume.text(effects.volume.volume()));
         volumeLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
         panel.add(volumeLabel);
@@ -620,6 +623,12 @@ public final class LpPlayerUi {
                 status.setText(text);
             }
             crestLabel.setText(CrestMeter.text(effects.crest.crestDb()));
+            driftLabel.setText(DriftText.line(
+                    engine.mainDriftPpm(),
+                    engine.mainFillMillis(),
+                    engine.rightClockActive(),
+                    engine.rightDriftPpm(),
+                    engine.rightFillMillis()));
         });
         timer.start();
         javax.swing.Timer playTimeTimer = new javax.swing.Timer(PlayTime.REFRESH_MILLIS, event -> {

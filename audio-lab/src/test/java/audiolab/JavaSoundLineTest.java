@@ -1,6 +1,8 @@
 package audiolab;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.abort;
 
 import org.junit.jupiter.api.Test;
@@ -34,6 +36,8 @@ public class JavaSoundLineTest {
         try {
             float[] silence = new float[AudioFormat.DEFAULT.sampleCount(32)];
             sink.write(silence, 32);
+            assertEquals(32L, sink.framesWritten());
+            assertTrue(sink.framesPlayed() >= 0L);
         } finally {
             sink.close();
         }
@@ -54,6 +58,7 @@ public class JavaSoundLineTest {
             if (frames < 0) {
                 abort("input line produced no frames");
             }
+            assertEquals(frames, source.framesRead());
         } finally {
             source.close();
         }

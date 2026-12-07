@@ -308,6 +308,25 @@ public class LpEngineTest {
     }
 
     @Test
+    public void playbackClocksPublishFillForEachDevice() {
+        AudioFormat format = new AudioFormat(8_000, 2);
+        LpEngine engine = new LpEngine(
+                new FiniteSource(format, 16, 0.2f),
+                new ProcessorChain(),
+                name -> new ClockedSink(format),
+                "Speakers",
+                new float[] {0f, 0f, 0f, 0f},
+                4);
+        engine.setRightOutput("Headphones");
+        engine.run();
+        assertEquals(10.0, engine.mainFillMillis(), 0.01);
+        assertTrue(engine.rightClockActive());
+        assertEquals(10.0, engine.rightFillMillis(), 0.01);
+        assertTrue(Double.isNaN(engine.mainDriftPpm()));
+        assertTrue(Double.isNaN(engine.rightDriftPpm()));
+    }
+
+    @Test
     public void blackHoleOutputIsRejected() {
         AudioFormat format = AudioFormat.DEFAULT;
         assertThrows(IllegalArgumentException.class, () -> {
@@ -460,6 +479,44 @@ public class LpEngineTest {
 
         private float sample(int index) {
             return samples[index];
+        }
+    }
+
+    private static final class ClockedSink implements AudioSink, PlaybackClock, AutoCloseable {
+        private final AudioFormat format;
+        private long written;
+
+        private ClockedSink(AudioFormat format) {
+            this.format = format;
+        }
+
+        @Override
+        public AudioFormat format() {
+            return format;
+        }
+
+        @Override
+        public void write(float[] buffer, int frames) {
+            written += frames;
+        }
+
+        @Override
+        public long framesWritten() {
+            return written;
+        }
+
+        @Override
+        public long framesPlayed() {
+            return written - 80L;
+        }
+
+        @Override
+        public int bufferFrames() {
+            return 256;
+        }
+
+        @Override
+        public void close() {
         }
     }
 
