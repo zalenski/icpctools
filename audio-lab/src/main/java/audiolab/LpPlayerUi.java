@@ -275,6 +275,7 @@ public final class LpPlayerUi {
         panel.add(feedbackBasic);
         panel.add(feedbackEarly);
 
+        panel.add(effectBox("Declip", false, effects.declipper::setBypassed));
         panel.add(effectBox("De-ess", false, effects.deesser::setBypassed));
         panel.add(effectBox("Frequency response", true, effects.eq::setBypassed));
         panel.add(effectBox("Mono bass", true, effects.bass::setBypassed));
@@ -657,12 +658,13 @@ public final class LpPlayerUi {
         FeedbackSuppressor feedback = new FeedbackSuppressor(format);
         feedback.setBypassed(true);
         feedback.setEarlyDetection(false);
+        Declipper declipper = new Declipper(format);
         DeEsser deesser = new DeEsser(format);
         ProcessorChain chain = new ProcessorChain(eq, bass, saturation, noise, wow);
         DelayLine delay = new DelayLine(format);
-        VolumeCompensation volume = new VolumeCompensation(format, new ProcessorChain(feedback, deesser, chain, delay));
+        VolumeCompensation volume = new VolumeCompensation(format, new ProcessorChain(declipper, feedback, deesser, chain, delay));
         NeedleGate gate = new NeedleGate(format, volume);
-        return new Effects(eq, bass, saturation, noise, wow, feedback, deesser, chain, gate, delay, volume);
+        return new Effects(eq, bass, saturation, noise, wow, feedback, declipper, deesser, chain, gate, delay, volume);
     }
 
     private static String escape(String text) {
@@ -747,6 +749,7 @@ public final class LpPlayerUi {
         final VinylSurfaceNoise noise;
         final VinylWowFlutter wow;
         final FeedbackSuppressor feedback;
+        final Declipper declipper;
         final DeEsser deesser;
         final ProcessorChain chain;
         final NeedleGate gate;
@@ -760,6 +763,7 @@ public final class LpPlayerUi {
                 VinylSurfaceNoise noise,
                 VinylWowFlutter wow,
                 FeedbackSuppressor feedback,
+                Declipper declipper,
                 DeEsser deesser,
                 ProcessorChain chain,
                 NeedleGate gate,
@@ -771,6 +775,7 @@ public final class LpPlayerUi {
             this.noise = noise;
             this.wow = wow;
             this.feedback = feedback;
+            this.declipper = declipper;
             this.deesser = deesser;
             this.chain = chain;
             this.gate = gate;
