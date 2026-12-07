@@ -144,6 +144,170 @@ public class LpEngineTest {
     }
 
     @Test
+    public void rightChannelSplitsThenReturnsToStereo() {
+        AudioFormat format = new AudioFormat(8_000, 2);
+        AtomicReference<LpEngine> engine = new AtomicReference<>();
+        int[] reads = new int[1];
+        List<String> writes = new ArrayList<>();
+        List<Float> first = new ArrayList<>();
+        AudioSource source = new AudioSource() {
+            @Override
+            public AudioFormat format() {
+                return format;
+            }
+
+            @Override
+            public int read(float[] buffer) {
+                reads[0]++;
+                if (reads[0] == 1) {
+                    engine.get().setRightOutput("Headphones");
+                }
+                if (reads[0] == 2) {
+                    engine.get().setRightOutput("");
+                }
+                if (reads[0] > 3) {
+                    return -1;
+                }
+                for (int i = 0; i < 2; i++) {
+                    buffer[i * 2] = 0.25f;
+                    buffer[i * 2 + 1] = 0.75f;
+                }
+                return 2;
+            }
+        };
+        LpEngine running = new LpEngine(
+                source,
+                new ProcessorChain(),
+                name -> new SideSink(format, name, writes, first),
+                "Speakers",
+                new float[] {0f, 0f, 0f, 0f},
+                2);
+        engine.set(running);
+        running.run();
+        assertEquals(List.of("Speakers", "Speakers", "Headphones", "Speakers"), writes);
+        assertEquals(0.25f, first.get(0), 0f);
+        assertEquals(0.25f, first.get(1), 0f);
+        assertEquals(0.75f, first.get(2), 0f);
+        assertEquals(0.25f, first.get(3), 0f);
+        assertEquals(null, running.rightOutput());
+    }
+
+    @Test
+    public void aFailedRightChannelKeepsTheStereoOutput() {
+        AudioFormat format = new AudioFormat(8_000, 2);
+        AtomicReference<LpEngine> engine = new AtomicReference<>();
+        int[] reads = new int[1];
+        List<String> writes = new ArrayList<>();
+        AudioSource source = new AudioSource() {
+            @Override
+            public AudioFormat format() {
+                return format;
+            }
+
+            @Override
+            public int read(float[] buffer) {
+                reads[0]++;
+                if (reads[0] == 1) {
+                    engine.get().setRightOutput("Headphones");
+                }
+                if (reads[0] > 2) {
+                    return -1;
+                }
+                return 2;
+            }
+        };
+        LpEngine running = new LpEngine(
+                source,
+                new ProcessorChain(),
+                name -> {
+                    if (name.equals("Headphones")) {
+                        throw new IllegalStateException("line busy");
+                    }
+                    return new SideSink(format, name, writes, new ArrayList<>());
+                },
+                "Speakers",
+                new float[] {0f, 0f, 0f, 0f},
+                2);
+        engine.set(running);
+        running.run();
+        assertEquals(List.of("Speakers", "Speakers"), writes);
+        assertEquals(null, running.rightOutput());
+        assertEquals("Speakers", running.output());
+    }
+
+    @Test
+    public void negativeDelayHoldsTheLeftSide() {
+        AudioFormat stereo = new AudioFormat(1_000, 2);
+        AudioFormat side = new AudioFormat(1_000, 2);
+        int frames = 30;
+        float[] block = new float[frames * 2];
+        block[0] = 1f;
+        block[1] = 1f;
+        CapturingSide left = new CapturingSide(side, frames);
+        CapturingSide right = new CapturingSide(side, frames);
+        SplitSpeakerSink sink = new SplitSpeakerSink(
+                stereo,
+                left,
+                right,
+                SplitSpeakerSink.ChannelMode.DUPLICATE,
+                SplitSpeakerSink.ChannelMode.DUPLICATE,
+                0,
+                0,
+                LpEngine.delayBudget(stereo.sampleRate()),
+                frames,
+                0.0);
+        LpEngine.applyRightDelay(sink, -20.0);
+        sink.write(block, frames);
+        assertEquals(0f, left.sample(0), 0f);
+        assertEquals(1f, left.sample(20), 0f);
+        assertEquals(1f, right.sample(0), 0f);
+        assertEquals(0f, right.sample(20), 0f);
+
+        CapturingSide laterLeft = new CapturingSide(side, frames);
+        CapturingSide laterRight = new CapturingSide(side, frames);
+        SplitSpeakerSink later = new SplitSpeakerSink(
+                stereo,
+                laterLeft,
+                laterRight,
+                SplitSpeakerSink.ChannelMode.DUPLICATE,
+                SplitSpeakerSink.ChannelMode.DUPLICATE,
+                0,
+                0,
+                LpEngine.delayBudget(stereo.sampleRate()),
+                frames,
+                0.0);
+        LpEngine.applyRightDelay(later, 20.0);
+        later.write(block, frames);
+        assertEquals(1f, laterLeft.sample(0), 0f);
+        assertEquals(0f, laterRight.sample(0), 0f);
+        assertEquals(1f, laterRight.sample(20), 0f);
+    }
+
+    @Test
+    public void blackHoleAndAnExtremeDelayAreRejected() {
+        AudioFormat format = AudioFormat.DEFAULT;
+        LpEngine engine = new LpEngine(
+                new FiniteSource(format, 1, 0f),
+                new ProcessorChain(),
+                name -> new MemorySink(format, new ArrayList<>()),
+                "Speakers",
+                new float[] {0f, 0f},
+                1);
+        assertThrows(IllegalArgumentException.class, () -> {
+            engine.setRightOutput("BlackHole 2ch");
+        });
+        assertThrows(IllegalArgumentException.class, () -> {
+            engine.setRightDelayMillis(LpEngine.MAX_RIGHT_DELAY_MILLIS + 1.0);
+        });
+        assertThrows(IllegalArgumentException.class, () -> {
+            engine.setRightDelayMillis(Double.NaN);
+        });
+        engine.setRightOutput(null);
+        engine.setRightDelayMillis(-LpEngine.MAX_RIGHT_DELAY_MILLIS);
+        assertEquals(null, engine.rightOutput());
+    }
+
+    @Test
     public void blackHoleOutputIsRejected() {
         AudioFormat format = AudioFormat.DEFAULT;
         assertThrows(IllegalArgumentException.class, () -> {
@@ -237,6 +401,65 @@ public class LpEngineTest {
 
         @Override
         public void close() {
+        }
+    }
+
+    private static final class SideSink implements AudioSink, AutoCloseable {
+        private final AudioFormat format;
+        private final String name;
+        private final List<String> writes;
+        private final List<Float> first;
+
+        private SideSink(AudioFormat format, String name, List<String> writes, List<Float> first) {
+            this.format = format;
+            this.name = name;
+            this.writes = writes;
+            this.first = first;
+        }
+
+        @Override
+        public AudioFormat format() {
+            return format;
+        }
+
+        @Override
+        public void write(float[] buffer, int frames) {
+            writes.add(name);
+            if (frames > 0) {
+                first.add(Float.valueOf(buffer[0]));
+            }
+        }
+
+        @Override
+        public void close() {
+        }
+    }
+
+    private static final class CapturingSide implements AudioSink {
+        private final AudioFormat format;
+        private final float[] samples;
+        private int frame;
+
+        private CapturingSide(AudioFormat format, int frames) {
+            this.format = format;
+            this.samples = new float[frames];
+        }
+
+        @Override
+        public AudioFormat format() {
+            return format;
+        }
+
+        @Override
+        public void write(float[] buffer, int frames) {
+            for (int i = 0; i < frames; i++) {
+                samples[frame] = buffer[i * format.channels()];
+                frame++;
+            }
+        }
+
+        private float sample(int index) {
+            return samples[index];
         }
     }
 

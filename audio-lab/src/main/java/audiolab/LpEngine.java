@@ -21,7 +21,12 @@ public final class LpEngine implements Runnable {
     private final AudioSource source;
     private final Processor chain;
     private final SinkFactory sinks;
+    /** Largest right-channel alignment, in either direction. */
+    public static final double MAX_RIGHT_DELAY_MILLIS = 300.0;
+
     private final AtomicReference<String> outputName;
+    private final AtomicReference<String> rightName = new AtomicReference<>();
+    private volatile double rightDelayMillis;
     private final float[] needle;
     private final SmoothedParameter needleGain;
     private final int blockFrames;
@@ -100,8 +105,39 @@ public final class LpEngine implements Runnable {
         outputName.set(name);
     }
 
+    /**
+     * Second playback device for the right channel.
+     * Null or blank keeps both channels on {@link #output()}.
+     * The audio thread opens the new lines, as {@link #setOutput(String)} does.
+     */
+    public void setRightOutput(String name) {
+        if (name == null || name.isEmpty()) {
+            rightName.set(null);
+            return;
+        }
+        if (ListenDemo.isBlackHole(name)) {
+            throw new IllegalArgumentException("output must not be BlackHole");
+        }
+        rightName.set(name);
+    }
+
+    /**
+     * Alignment between the two playback devices, in milliseconds.
+     * Positive delays the right side. Negative delays the left side instead.
+     */
+    public void setRightDelayMillis(double millis) {
+        if (!Double.isFinite(millis) || millis < -MAX_RIGHT_DELAY_MILLIS || millis > MAX_RIGHT_DELAY_MILLIS) {
+            throw new IllegalArgumentException("delay");
+        }
+        rightDelayMillis = millis;
+    }
+
     public String output() {
         return outputName.get();
+    }
+
+    public String rightOutput() {
+        return rightName.get();
     }
 
     public String status() {
@@ -135,9 +171,10 @@ public final class LpEngine implements Runnable {
     @Override
     public void run() {
         String current = outputName.get();
+        String currentRight = null;
         AudioSink sink;
         try {
-            sink = sinks.open(current);
+            sink = openOutput(current, currentRight);
         } catch (RuntimeException ex) {
             failure = ex;
             status = message(ex);
@@ -159,20 +196,29 @@ public final class LpEngine implements Runnable {
         try {
             while (running) {
                 String want = outputName.get();
-                if (!want.equals(current)) {
+                String wantRight = rightName.get();
+                if (wantRight != null && wantRight.isEmpty()) {
+                    wantRight = null;
+                }
+                if (!want.equals(current) || !sameDevice(wantRight, currentRight)) {
                     AudioSink next = null;
                     try {
-                        next = sinks.open(want);
+                        next = openOutput(want, wantRight);
                     } catch (RuntimeException ex) {
                         status = message(ex);
                         outputName.compareAndSet(want, current);
+                        rightName.compareAndSet(wantRight, currentRight);
                     }
                     if (next != null) {
                         closeQuietly(sink);
                         sink = next;
                         current = want;
-                        status = "output: " + current;
+                        currentRight = wantRight;
+                        status = outputStatus(current, currentRight);
                     }
+                }
+                if (sink instanceof SplitOutput) {
+                    ((SplitOutput) sink).apply(rightDelayMillis);
                 }
                 if (armNeedle.compareAndSet(true, false)) {
                     needleAt = 0;
@@ -229,6 +275,86 @@ public final class LpEngine implements Runnable {
         }
     }
 
+    /**
+     * Positive {@code millis} delays the right side. Negative delays the left side.
+     * The sink slews to the new offset, so the audio thread may call this every block.
+     */
+    static void applyRightDelay(SplitSpeakerSink sink, double millis) {
+        if (sink == null) {
+            throw new IllegalArgumentException("sink");
+        }
+        if (!Double.isFinite(millis) || millis < -MAX_RIGHT_DELAY_MILLIS || millis > MAX_RIGHT_DELAY_MILLIS) {
+            throw new IllegalArgumentException("delay");
+        }
+        if (millis >= 0.0) {
+            sink.setDelayMillis(SplitSpeakerSink.Side.LEFT, 0.0);
+            sink.setDelayMillis(SplitSpeakerSink.Side.RIGHT, millis);
+        } else {
+            sink.setDelayMillis(SplitSpeakerSink.Side.LEFT, -millis);
+            sink.setDelayMillis(SplitSpeakerSink.Side.RIGHT, 0.0);
+        }
+    }
+
+    private AudioSink openOutput(String leftName, String rightName) {
+        if (rightName == null || rightName.isEmpty()) {
+            return sinks.open(leftName);
+        }
+        if (ListenDemo.isBlackHole(rightName)) {
+            throw new IllegalArgumentException("output must not be BlackHole");
+        }
+        AudioSink left = sinks.open(leftName);
+        AudioSink right;
+        try {
+            right = sinks.open(rightName);
+        } catch (RuntimeException ex) {
+            closeQuietly(left);
+            throw ex;
+        }
+        AudioFormat format = source.format();
+        int budget = delayBudget(format.sampleRate());
+        try {
+            SplitSpeakerSink split = new SplitSpeakerSink(
+                    format,
+                    left,
+                    right,
+                    SplitSpeakerSink.ChannelMode.DUPLICATE,
+                    SplitSpeakerSink.ChannelMode.DUPLICATE,
+                    0,
+                    0,
+                    budget,
+                    blockFrames,
+                    SplitSpeakerSink.DEFAULT_SMOOTHING_SECONDS);
+            return new SplitOutput(split, left, right);
+        } catch (RuntimeException ex) {
+            closeQuietly(left);
+            closeQuietly(right);
+            throw ex;
+        }
+    }
+
+    static int delayBudget(int sampleRate) {
+        double samples = sampleRate * MAX_RIGHT_DELAY_MILLIS / 1000.0;
+        int budget = (int) Math.ceil(samples) + 1;
+        if (budget < 1 || budget > SplitSpeakerSink.MAX_DELAY_SAMPLES) {
+            throw new IllegalArgumentException("delay");
+        }
+        return budget;
+    }
+
+    private static boolean sameDevice(String left, String right) {
+        if (left == null || left.isEmpty()) {
+            return right == null || right.isEmpty();
+        }
+        return left.equals(right);
+    }
+
+    private static String outputStatus(String left, String right) {
+        if (right == null || right.isEmpty()) {
+            return "output: " + left;
+        }
+        return "output: " + left + " / " + right;
+    }
+
     private static int copiedFrames(int start, int next, int blockFrames, int needleFrames) {
         int copied;
         if (next < 0) {
@@ -250,6 +376,38 @@ public final class LpEngine implements Runnable {
             return ex.getClass().getSimpleName();
         }
         return ex.getMessage();
+    }
+
+    private static final class SplitOutput implements AudioSink, AutoCloseable {
+        private final SplitSpeakerSink split;
+        private final AudioSink left;
+        private final AudioSink right;
+
+        private SplitOutput(SplitSpeakerSink split, AudioSink left, AudioSink right) {
+            this.split = split;
+            this.left = left;
+            this.right = right;
+        }
+
+        private void apply(double millis) {
+            applyRightDelay(split, millis);
+        }
+
+        @Override
+        public AudioFormat format() {
+            return split.format();
+        }
+
+        @Override
+        public void write(float[] buffer, int frames) {
+            split.write(buffer, frames);
+        }
+
+        @Override
+        public void close() {
+            closeQuietly(left);
+            closeQuietly(right);
+        }
     }
 
     private static void closeQuietly(Object resource) {

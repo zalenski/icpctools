@@ -324,6 +324,33 @@ public final class LpPlayerUi {
         output.setSelectedItem(selected);
         output.setAlignmentX(Component.LEFT_ALIGNMENT);
         panel.add(output);
+        JLabel rightLabel = new JLabel("Right channel");
+        rightLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
+        panel.add(rightLabel);
+        String[] rightNames = new String[playback.size() + 1];
+        rightNames[0] = "";
+        for (int i = 0; i < playback.size(); i++) {
+            rightNames[i + 1] = playback.get(i);
+        }
+        JComboBox<String> rightOutput = new JComboBox<>(rightNames);
+        rightOutput.setSelectedIndex(0);
+        rightOutput.setAlignmentX(Component.LEFT_ALIGNMENT);
+        panel.add(rightOutput);
+        JLabel rightDelayText = new JLabel(rightDelayText(0));
+        int delayLimit = (int) LpEngine.MAX_RIGHT_DELAY_MILLIS;
+        JSlider rightDelay = new JSlider(-delayLimit, delayLimit, 0);
+        rightDelay.setPreferredSize(new Dimension(180, rightDelay.getPreferredSize().height));
+        rightDelay.addChangeListener(event -> {
+            int millis = rightDelay.getValue();
+            rightDelayText.setText(rightDelayText(millis));
+            engine.setRightDelayMillis(millis);
+        });
+        JPanel rightDelayRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        rightDelayRow.setAlignmentX(Component.LEFT_ALIGNMENT);
+        rightDelayRow.add(new JLabel("Right delay"));
+        rightDelayRow.add(rightDelay);
+        rightDelayRow.add(rightDelayText);
+        panel.add(rightDelayRow);
 
         JLabel status = new JLabel(engine.status());
         status.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -460,6 +487,18 @@ public final class LpPlayerUi {
                 } catch (RuntimeException ex) {
                     message.setText(ex.getMessage());
                 }
+            }
+        });
+        rightOutput.addActionListener(event -> {
+            Object item = rightOutput.getSelectedItem();
+            String name = "";
+            if (item instanceof String) {
+                name = (String) item;
+            }
+            try {
+                engine.setRightOutput(name);
+            } catch (RuntimeException ex) {
+                message.setText(ex.getMessage());
             }
         });
 
@@ -699,6 +738,13 @@ public final class LpPlayerUi {
         row.add(slider);
         row.add(value);
         return row;
+    }
+
+    private static String rightDelayText(int millis) {
+        if (millis > 0) {
+            return "+" + millis + " ms";
+        }
+        return millis + " ms";
     }
 
     private static String dbText(String name, int db) {
