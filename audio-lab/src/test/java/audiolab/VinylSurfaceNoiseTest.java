@@ -13,6 +13,43 @@ public class VinylSurfaceNoiseTest {
     private static final int SAMPLE_RATE = 48_000;
 
     @Test
+    public void outputDbScalesOnlyTheAddedNoise() {
+        assertEquals(1.0, VinylSurfaceNoise.dbToGain(0.0), 1.0e-12);
+        assertEquals(Math.pow(10.0, -24.0 / 20.0), VinylSurfaceNoise.dbToGain(VinylSurfaceNoise.MIN_OUTPUT_DB), 1.0e-12);
+        assertEquals(Math.pow(10.0, 12.0 / 20.0), VinylSurfaceNoise.dbToGain(VinylSurfaceNoise.MAX_OUTPUT_DB), 1.0e-9);
+        VinylSurfaceNoise plain = noise(11L, 0.02, 0.15, 20.0, true);
+        VinylSurfaceNoise louder = noise(11L, 0.02, 0.15, 20.0, true);
+        louder.setOutputDb(12.0);
+        assertEquals(12.0, louder.outputDb(), 0.0);
+        float[] dry = new float[] {0.25f, -0.4f, 0.1f, 0.0f, -0.2f, 0.05f};
+        float[] base = dry.clone();
+        float[] boosted = dry.clone();
+        plain.process(base, 3);
+        louder.process(boosted, 3);
+        double gain = VinylSurfaceNoise.dbToGain(12.0);
+        for (int i = 0; i < dry.length; i++) {
+            double added = base[i] - dry[i];
+            assertEquals(dry[i] + (added * gain), boosted[i], 1.0e-5);
+        }
+        VinylSurfaceNoise dryPath = noise(11L, 0.0, 0.0, 0.0, false);
+        dryPath.setOutputDb(-24.0);
+        float[] tone = dry.clone();
+        dryPath.process(tone, 3);
+        for (int i = 0; i < dry.length; i++) {
+            assertEquals(dry[i], tone[i], 0.0f);
+        }
+        assertThrows(IllegalArgumentException.class, () -> {
+            plain.setOutputDb(12.5);
+        });
+        assertThrows(IllegalArgumentException.class, () -> {
+            plain.setOutputDb(-24.5);
+        });
+        assertThrows(IllegalArgumentException.class, () -> {
+            VinylSurfaceNoise.dbToGain(Double.NaN);
+        });
+    }
+
+    @Test
     public void bypassIsBitExact() {
         VinylSurfaceNoise effect = noise(99L, 0.02, 0.2, 30.0, false);
         effect.setBypassed(true);

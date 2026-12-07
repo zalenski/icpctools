@@ -1,6 +1,7 @@
 package audiolab;
 
 import java.awt.Component;
+import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.GraphicsEnvironment;
 import java.awt.event.WindowAdapter;
@@ -19,6 +20,7 @@ import javax.swing.JComboBox;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.JSlider;
 import javax.swing.JSpinner;
 import javax.swing.SpinnerNumberModel;
 import javax.swing.SwingUtilities;
@@ -277,6 +279,9 @@ public final class LpPlayerUi {
             effects.noise.setScratch(scratch.isSelected());
         });
         panel.add(scratch);
+        panel.add(dbSlider("LP noise", (int) VinylSurfaceNoise.MIN_OUTPUT_DB, (int) VinylSurfaceNoise.MAX_OUTPUT_DB, db -> {
+            effects.noise.setOutputDb(db);
+        }));
         JCheckBox single = checkBox("Single (45)", false);
         single.addActionListener(event -> {
             if (single.isSelected()) {
@@ -553,6 +558,29 @@ public final class LpPlayerUi {
         return box;
     }
 
+    private static JPanel dbSlider(String name, int minDb, int maxDb, DbLevel level) {
+        JPanel row = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        row.setAlignmentX(Component.LEFT_ALIGNMENT);
+        JLabel value = new JLabel(dbText(name, 0));
+        JSlider slider = new JSlider(minDb, maxDb, 0);
+        slider.setPreferredSize(new Dimension(180, slider.getPreferredSize().height));
+        slider.addChangeListener(event -> {
+            int db = slider.getValue();
+            level.setDb(db);
+            value.setText(dbText(name, db));
+        });
+        row.add(slider);
+        row.add(value);
+        return row;
+    }
+
+    private static String dbText(String name, int db) {
+        if (db > 0) {
+            return name + ": +" + db + " dB";
+        }
+        return name + ": " + db + " dB";
+    }
+
     private static JCheckBox checkBox(String label, boolean on) {
         JCheckBox box = new JCheckBox(label, on);
         box.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -640,6 +668,10 @@ public final class LpPlayerUi {
 
     private interface Bypass {
         void setBypassed(boolean bypassed);
+    }
+
+    private interface DbLevel {
+        void setDb(int db);
     }
 
     private static final class Effects {
