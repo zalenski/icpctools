@@ -139,6 +139,7 @@ public final class LpPlayerUi {
             NowPlayingCliControl nowPlaying,
             NowPlayingWatch watch,
             double delaySeconds) {
+        AppNap nap = AppNap.begin(System.err);
         Effects effects = effects(format, delaySeconds);
         LpEngine engine = new LpEngine(
                 source,
@@ -155,11 +156,13 @@ public final class LpPlayerUi {
             ready = engine.awaitReady(5_000L);
         } catch (InterruptedException ex) {
             engine.requestStop();
+            nap.end();
             Thread.currentThread().interrupt();
             throw new IllegalStateException("interrupted while opening the output", ex);
         }
         if (!ready) {
             engine.requestStop();
+            nap.end();
             Throwable failure = engine.failure();
             if (failure instanceof RuntimeException) {
                 throw (RuntimeException) failure;
@@ -169,11 +172,13 @@ public final class LpPlayerUi {
         OutputRestore restore = new OutputRestore(devices, original);
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             restore.restore();
+            nap.end();
         }, "audio-lab-restore"));
         try {
             devices.setOutput(options.blackHole);
         } catch (RuntimeException ex) {
             engine.requestStop();
+            nap.end();
             throw ex;
         }
         SystemOutputVolume levels = new SystemOutputVolume();
@@ -188,6 +193,7 @@ public final class LpPlayerUi {
             media = MediaControls.select(new ProcessCommandRunner());
         } catch (RuntimeException ex) {
             engine.requestStop();
+            nap.end();
             throw ex;
         }
         String shownError = volumeError;
@@ -205,7 +211,8 @@ public final class LpPlayerUi {
                     shownError,
                     nowPlaying,
                     watch,
-                    delaySeconds);
+                    delaySeconds,
+                    nap);
         });
     }
 
@@ -248,7 +255,8 @@ public final class LpPlayerUi {
             String volumeError,
             NowPlayingCliControl nowPlaying,
             NowPlayingWatch watch,
-            double delaySeconds) {
+            double delaySeconds,
+            AppNap nap) {
         NanoClock clock = new SystemNanoClock();
         SideTimer sideTimer = new SideTimer(clock);
         PlayTime playTime = new PlayTime(clock);
@@ -775,6 +783,7 @@ public final class LpPlayerUi {
                 } catch (RuntimeException ex) {
                     System.err.println(ex.getMessage());
                 }
+                nap.end();
                 frame.dispose();
             }
         });

@@ -22,6 +22,7 @@ repositories {
 }
 
 dependencies {
+    implementation files('../PresContest/lib/jna-jpms-5.19.1.jar')
     testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.11.4'
 }

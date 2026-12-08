@@ -45,6 +45,7 @@ Java Sound adds a ring between the Java thread and the CoreAudio I/O thread. Abo
 Three things set that floor.
 
 - Garbage collection. The audio loop does not allocate. A low-pause collector such as ZGC is the next lever if a pause ever shows up in the histogram.
+- App Nap. While the player window is open, macOS is asked to keep the process user-initiated and latency-critical. The result is logged once. Other systems skip that call.
 - Thread priority. Java on macOS cannot set a real-time I/O priority.
 - JIT warm-up. The first seconds are the uneven ones.
 

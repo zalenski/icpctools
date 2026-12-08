@@ -7,11 +7,16 @@
     <property name="junit.jar" location="${build.dir}/lib/${junit.name}-${junit.version}.jar"/>
     <property name="main.class" value="audiolab.ListenDemo"/>
     <property name="args" value=""/>
+    <property name="jna.jar" location="../PresContest/lib/jna-jpms-5.19.1.jar"/>
 
     <target name="compile" description="Compile the Java 17 sources">
         <mkdir dir="${classes}"/>
         <javac srcdir="src/main/java" destdir="${classes}" release="17"
-               encoding="UTF-8" includeantruntime="false"/>
+               encoding="UTF-8" includeantruntime="false">
+            <classpath>
+                <pathelement location="${jna.jar}"/>
+            </classpath>
+        </javac>
     </target>
 
     <target name="test" depends="compile" description="Run the JUnit tests">
@@ -29,7 +34,7 @@
         <java jar="${junit.jar}" fork="true" failonerror="true">
             <arg value="execute"/>
             <arg value="--class-path"/>
-            <arg path="${classes}:${test.classes}"/>
+            <arg path="${classes}:${test.classes}:${jna.jar}"/>
             <arg value="--scan-class-path"/>
             <arg value="--fail-if-no-tests"/>
         </java>
@@ -46,13 +51,21 @@
     <target name="build" depends="test,jar" description="Test and package audio-lab"/>
 
     <target name="run" depends="compile" description="Run ListenDemo with optional -Dargs">
-        <java classname="${main.class}" classpath="${classes}" fork="true" failonerror="true">
+        <java classname="${main.class}" fork="true" failonerror="true">
+            <classpath>
+                <pathelement location="${classes}"/>
+                <pathelement location="${jna.jar}"/>
+            </classpath>
             <arg line="${args}"/>
         </java>
     </target>
 
     <target name="runPlayer" depends="compile" description="Run LpPlayerUi with optional -Dargs">
-        <java classname="audiolab.LpPlayerUi" classpath="${classes}" fork="true" failonerror="true">
+        <java classname="audiolab.LpPlayerUi" fork="true" failonerror="true">
+            <classpath>
+                <pathelement location="${classes}"/>
+                <pathelement location="${jna.jar}"/>
+            </classpath>
             <arg line="${args}"/>
         </java>
     </target>

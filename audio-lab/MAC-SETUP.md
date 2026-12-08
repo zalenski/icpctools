@@ -124,7 +124,7 @@ From `audio-lab`, after the reboot in Requirements:
 ant runPlayer
 ```
 
-On start the window reads the current system output and uses that device for Java playback. That device must not be BlackHole. It then switches the system output to `BlackHole 2ch`. AirPlay or an app on the Mac plays into BlackHole, the LP chain processes it, and Java writes to the speakers.
+On start the window reads the current system output and uses that device for Java playback. That device must not be BlackHole. It then switches the system output to `BlackHole 2ch`. While the window is open, macOS is asked to disable App Nap for this process (user-initiated and latency-critical). The result is logged once. Other systems skip that call. AirPlay or an app on the Mac plays into BlackHole, the LP chain processes it, and Java writes to the speakers.
 
 The dropdown lists Java Sound playback devices except BlackHole. Picking one switches the Java output while audio is running. Set BlackHole and the speakers to 48000 Hz in Audio MIDI Setup first. The window does not convert one sample rate to another.
 
