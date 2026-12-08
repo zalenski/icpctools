@@ -4,6 +4,7 @@ import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
+import java.awt.GridLayout;
 import java.awt.GraphicsEnvironment;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
@@ -14,6 +15,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import javax.sound.sampled.AudioSystem;
 import javax.sound.sampled.Mixer;
+import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
@@ -287,9 +289,6 @@ public final class LpPlayerUi {
         transport.add(new JLabel("Wait (s)"));
         transport.add(wait);
         panel.add(transport);
-        panel.add(dbSlider("Needle", (int) NeedleDrop.MIN_DB, (int) NeedleDrop.MAX_DB, db -> {
-            engine.setNeedleDb(db);
-        }));
 
         JCheckBox lp = checkBox("LP", false);
         AtomicBoolean lpFromAudio = new AtomicBoolean(false);
@@ -310,7 +309,6 @@ public final class LpPlayerUi {
             lp.setSelected(effects.lp.engaged());
             lpFromAudio.set(false);
         });
-        panel.add(lp);
         JCheckBox feedbackBasic = checkBox("Feedback: basic", false);
         JCheckBox feedbackEarly = checkBox("Feedback: early", false);
         feedbackBasic.addActionListener(event -> {
@@ -329,35 +327,16 @@ public final class LpPlayerUi {
                 effects.feedback.setEarlyDetection(false);
             }
         });
-        panel.add(feedbackBasic);
-        panel.add(feedbackEarly);
+        JPanel mastering = effectColumn("Mastering");
+        pack(mastering, effectBox("Declip", false, effects.declipper::setBypassed));
+        pack(mastering, feedbackBasic);
+        pack(mastering, feedbackEarly);
+        pack(mastering, effectBox("De-ess", false, effects.deesser::setBypassed));
+        pack(mastering, effectBox("Transients", false, effects.transients::setBypassed));
+        mastering.add(Box.createVerticalGlue());
 
-        panel.add(effectBox("Declip", false, effects.declipper::setBypassed));
-        panel.add(effectBox("De-ess", false, effects.deesser::setBypassed));
-        panel.add(effectBox("Transients", false, effects.transients::setBypassed));
-        panel.add(effectBox("Frequency response", true, effects.eq::setBypassed));
-        panel.add(effectBox("Mono bass", true, effects.bass::setBypassed));
-        panel.add(effectBox("Saturation", true, effects.sat::setBypassed));
         int minDb = (int) VinylSurfaceNoise.MIN_OUTPUT_DB;
         int maxDb = (int) VinylSurfaceNoise.MAX_OUTPUT_DB;
-        panel.add(noisePart("Hiss", true, minDb, maxDb, on -> {
-            effects.noise.setHissEnabled(on);
-        }, db -> {
-            effects.noise.setHissDb(db);
-        }));
-        panel.add(noisePart("Crackle", true, minDb, maxDb, on -> {
-            effects.noise.setCrackleEnabled(on);
-        }, db -> {
-            effects.noise.setCrackleDb(db);
-        }));
-        panel.add(noisePart("Scratch", false, minDb, maxDb, on -> {
-            effects.noise.setScratch(on);
-        }, db -> {
-            effects.noise.setScratchDb(db);
-        }));
-        panel.add(dbSlider("LP noise", minDb, maxDb, db -> {
-            effects.noise.setOutputDb(db);
-        }));
         JCheckBox single = checkBox("Single (45)", false);
         single.addActionListener(event -> {
             if (single.isSelected()) {
@@ -368,8 +347,43 @@ public final class LpPlayerUi {
                 effects.noise.setRpm(VinylSurfaceNoise.RPM_33);
             }
         });
-        panel.add(single);
-        panel.add(effectBox("Wow and flutter", true, effects.wow::setBypassed));
+        JPanel vinyl = effectColumn("LP");
+        pack(vinyl, lp);
+        pack(vinyl, dbSlider("Needle", (int) NeedleDrop.MIN_DB, (int) NeedleDrop.MAX_DB, db -> {
+            engine.setNeedleDb(db);
+        }));
+        pack(vinyl, dbSlider("LP noise", minDb, maxDb, db -> {
+            effects.noise.setOutputDb(db);
+        }));
+        pack(vinyl, noisePart("Hiss", true, minDb, maxDb, on -> {
+            effects.noise.setHissEnabled(on);
+        }, db -> {
+            effects.noise.setHissDb(db);
+        }));
+        pack(vinyl, noisePart("Crackle", true, minDb, maxDb, on -> {
+            effects.noise.setCrackleEnabled(on);
+        }, db -> {
+            effects.noise.setCrackleDb(db);
+        }));
+        pack(vinyl, noisePart("Scratch", false, minDb, maxDb, on -> {
+            effects.noise.setScratch(on);
+        }, db -> {
+            effects.noise.setScratchDb(db);
+        }));
+        pack(vinyl, effectBox("Frequency response", true, effects.eq::setBypassed));
+        pack(vinyl, effectBox("Mono bass", true, effects.bass::setBypassed));
+        pack(vinyl, effectBox("Saturation", true, effects.sat::setBypassed));
+        pack(vinyl, effectBox("Wow and flutter", true, effects.wow::setBypassed));
+        pack(vinyl, single);
+        vinyl.add(Box.createVerticalGlue());
+
+        JPanel effectsRow = new JPanel(new GridLayout(1, 2, 24, 0));
+        effectsRow.setAlignmentX(Component.LEFT_ALIGNMENT);
+        effectsRow.add(mastering);
+        effectsRow.add(vinyl);
+        Dimension effectsSize = effectsRow.getPreferredSize();
+        effectsRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, effectsSize.height));
+        panel.add(effectsRow);
 
         JLabel outputLabel = new JLabel("Playback device");
         outputLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -770,6 +784,24 @@ public final class LpPlayerUi {
         frame.pack();
         frame.setLocationByPlatform(true);
         frame.setVisible(true);
+    }
+
+    private static JPanel effectColumn(String title) {
+        JPanel column = new JPanel();
+        column.setLayout(new BoxLayout(column, BoxLayout.Y_AXIS));
+        column.setAlignmentX(Component.LEFT_ALIGNMENT);
+        column.setAlignmentY(Component.TOP_ALIGNMENT);
+        column.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createTitledBorder(title),
+                BorderFactory.createEmptyBorder(0, 8, 8, 8)));
+        return column;
+    }
+
+    /** Keeps a row at its preferred height so later controls can sit under it. */
+    private static void pack(JPanel column, Component child) {
+        Dimension preferred = child.getPreferredSize();
+        child.setMaximumSize(new Dimension(Integer.MAX_VALUE, preferred.height));
+        column.add(child);
     }
 
     private static JCheckBox effectBox(String label, boolean on, Bypass bypass) {
