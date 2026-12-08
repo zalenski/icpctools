@@ -17,9 +17,10 @@ public final class DriftText {
             double rightFillMillis,
             double rightTargetMillis,
             long rightUnderruns,
-            long inputOverflows) {
+            long captureFull,
+            long captureGap) {
         String text = "Clock: " + side(mainPpm, mainFillMillis, mainTargetMillis, mainUnderruns);
-        text = text + ", overflows " + inputOverflows;
+        text = text + ", capture full " + captureFull + ", capture gap " + captureGap;
         if (right) {
             text = text + "   right: " + side(rightPpm, rightFillMillis, rightTargetMillis, rightUnderruns);
         }

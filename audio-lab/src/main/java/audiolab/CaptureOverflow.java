@@ -1,19 +1,22 @@
 package audiolab;
 
 /**
- * Counts a capture overflow when the input line is about to drop samples.
- * Just before a read, a line buffer at or above {@link #FULL_PERCENT}, or a capture
- * position that jumps more than {@link #GAP_FRAMES} past the frames already read,
- * starts one spell. Further loss in that spell updates the same count.
- * The next spell waits until the buffer is under {@link #RECOVER_PERCENT} and the gap has settled.
+ * Counts two capture problems just before a read.
+ * A line buffer at or above {@link #FULL_PERCENT}, with no position gap, is a capture full:
+ * Java Sound may have dropped samples without moving the frame position.
+ * A capture position that jumps more than {@link #GAP_FRAMES} past the frames already read
+ * is a capture gap, and the jump is the frames lost.
+ * A read that is both is a gap.
+ * Each kind is its own spell. Further loss in a gap updates that gap's line.
+ * A full spell lasts until the buffer is under {@link #RECOVER_PERCENT}.
+ * A gap spell lasts until the position settles.
  * The first reading only sets the position baseline, except a buffer that is already full.
- * The frames-lost estimate is that position gap. A full buffer with no gap estimates zero.
  * {@link #observe} does not allocate.
  */
 public final class CaptureOverflow {
     /** At or above this percent of the line buffer, the next captured frame is likely dropped. */
     public static final int FULL_PERCENT = 95;
-    /** At or above this percent, a spell is still the same overflow. */
+    /** At or above this percent, a capture-full spell is still the same one. */
     public static final int RECOVER_PERCENT = 50;
     /**
      * The capture position may lead the readable bytes by this many frames without counting a loss.
@@ -25,7 +28,8 @@ public final class CaptureOverflow {
     private final double sampleRate;
     private final int frameBytes;
     private boolean primed;
-    private boolean hot;
+    private boolean fullHot;
+    private boolean gapHot;
     private long accounted;
 
     public CaptureOverflow(OverflowLog log, double sampleRate, int frameBytes) {
@@ -47,15 +51,19 @@ public final class CaptureOverflow {
         return log;
     }
 
-    public long count() {
-        return log.count();
+    public long fullCount() {
+        return log.fullCount();
+    }
+
+    public long gapCount() {
+        return log.gapCount();
     }
 
     /**
      * Audio thread, just before reading the line.
      * {@code framesRead} includes frames already pulled into the caller's accumulator.
      *
-     * @return frames lost when this call starts a spell, otherwise 0
+     * @return frames lost when this call starts a capture gap, otherwise 0
      */
     public long observe(
             int availableBytes,
@@ -95,8 +103,8 @@ public final class CaptureOverflow {
             primed = true;
             accounted = unexplained;
             if (nearFull) {
-                hot = true;
-                log.note(epochMillis, 0L, fillMillis(queuedFrames));
+                fullHot = true;
+                log.noteFull(epochMillis, fillMillis(queuedFrames));
             }
             return 0L;
         }
@@ -110,25 +118,32 @@ public final class CaptureOverflow {
             crowded = (long) available * 100L >= (long) buffer * (long) RECOVER_PERCENT;
         }
         accounted = unexplained;
-        if (!nearFull && !gap) {
-            if (!crowded) {
-                hot = false;
-            }
-            return 0L;
-        }
-        long lost = 0L;
         if (gap) {
-            lost = newly;
+            long started = 0L;
+            if (gapHot) {
+                log.addLost(newly);
+            } else {
+                gapHot = true;
+                log.noteGap(epochMillis, newly, fillMillis(queuedFrames));
+                started = newly;
+            }
+            if (!nearFull && !crowded) {
+                fullHot = false;
+            }
+            return started;
         }
-        if (hot) {
-            if (lost > 0L) {
-                log.addLost(lost);
+        gapHot = false;
+        if (nearFull) {
+            if (!fullHot) {
+                fullHot = true;
+                log.noteFull(epochMillis, fillMillis(queuedFrames));
             }
             return 0L;
         }
-        hot = true;
-        log.note(epochMillis, lost, fillMillis(queuedFrames));
-        return lost;
+        if (!crowded) {
+            fullHot = false;
+        }
+        return 0L;
     }
 
     private double fillMillis(int queuedFrames) {

@@ -8,7 +8,8 @@ import javax.sound.sampled.TargetDataLine;
  * Partial line reads are accumulated until a whole frame is available.
  * The byte buffer is allocated once. A null mixer name selects the platform default input.
  * Each read asks only for the caller's block, so a larger line buffer adds no wait when reads are on time.
- * Just before each read, a full line buffer or a capture-position gap counts one overflow.
+ * Just before each read, a full line buffer with no position gap counts a capture full,
+ * and a capture-position gap counts a capture gap.
  */
 public final class JavaSoundSource implements AudioSource, CaptureClock, AutoCloseable {
     private final AudioFormat format;
@@ -71,8 +72,13 @@ public final class JavaSoundSource implements AudioSource, CaptureClock, AutoClo
     }
 
     @Override
-    public long overflows() {
-        return overflowWatch.count();
+    public long fullOverflows() {
+        return overflowWatch.fullCount();
+    }
+
+    @Override
+    public long gapOverflows() {
+        return overflowWatch.gapCount();
     }
 
     @Override

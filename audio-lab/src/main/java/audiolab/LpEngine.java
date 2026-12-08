@@ -50,7 +50,8 @@ public final class LpEngine implements Runnable {
     private volatile double rightFillMillis = Double.NaN;
     private volatile double rightTargetMillis = Double.NaN;
     private volatile long rightUnderruns;
-    private volatile long inputOverflows;
+    private volatile long inputFullOverflows;
+    private volatile long inputGapOverflows;
     private volatile boolean rightClockActive;
     private volatile OutputMeter mainMeter;
     private volatile OutputMeter rightMeter;
@@ -207,9 +208,14 @@ public final class LpEngine implements Runnable {
         return rightUnderruns;
     }
 
-    /** Capture overflows since the input opened. */
-    public long inputOverflows() {
-        return inputOverflows;
+    /** Capture-full spells since the input opened. The position did not jump. */
+    public long inputFullOverflows() {
+        return inputFullOverflows;
+    }
+
+    /** Capture-gap spells since the input opened. The position jumped. */
+    public long inputGapOverflows() {
+        return inputGapOverflows;
     }
 
     /**
@@ -228,7 +234,7 @@ public final class LpEngine implements Runnable {
     }
 
     /**
-     * Prints capture-overflow lines stored since the last call.
+     * Prints capture-full and capture-gap lines stored since the last call.
      * The window calls this off the audio thread.
      */
     public void drainOverflows(PrintStream out) {
@@ -435,7 +441,9 @@ public final class LpEngine implements Runnable {
 
     private void publishOverflows() {
         if (source instanceof CaptureClock) {
-            inputOverflows = ((CaptureClock) source).overflows();
+            CaptureClock clock = (CaptureClock) source;
+            inputFullOverflows = clock.fullOverflows();
+            inputGapOverflows = clock.gapOverflows();
         }
     }
 
