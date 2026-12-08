@@ -1,40 +1,61 @@
 package audiolab;
 
 /**
- * Fades the vinyl chain in and out.
- * The mix uses the same 20 ms slew as the vinyl filters. At {@link #OFF_LEVEL} the chain is
- * skipped, which is when the effects have actually stopped. {@link #process} does not allocate.
- * {@link #setWanted(boolean)} is safe to call while audio runs.
+ * Turns the vinyl chain on or off in one step.
+ * The chain runs on every block, so its delay stays warm. While it is off, the
+ * output is the same input delayed by {@code latencyFrames}, which is that chain's
+ * fixed latency. The two paths then line up, and a switch does not repeat or skip.
+ * {@link #process} does not allocate. {@link #setWanted(boolean)} is safe while audio runs.
  */
 public final class LpEngage implements Processor {
-    /** Below this, and with LP unwanted, the chain is out of the signal. */
-    public static final double OFF_LEVEL = 0.001;
-
     private final AudioFormat format;
     private final Processor chain;
     private final int maxFrames;
-    private final float[] dry;
-    private final SmoothedParameter mix;
+    private final int latencyFrames;
+    private final float[] aligned;
+    private final float[] line;
     private volatile boolean wanted;
     private volatile boolean engaged;
     private volatile Runnable onEngaged;
     private boolean applied;
+    private int write;
+    private int filled;
 
     public LpEngage(AudioFormat format, Processor chain, int maxFrames) {
+        this(format, chain, maxFrames, 0);
+    }
+
+    /**
+     * {@code latencyFrames} is the chain's fixed delay, in frames.
+     * Zero means the chain does not delay.
+     */
+    public LpEngage(AudioFormat format, Processor chain, int maxFrames, int latencyFrames) {
         if (format == null || chain == null) {
             throw new IllegalArgumentException("lp");
         }
         if (maxFrames <= 0) {
             throw new IllegalArgumentException("maxFrames");
         }
+        if (latencyFrames < 0) {
+            throw new IllegalArgumentException("latencyFrames");
+        }
         this.format = format;
         this.chain = chain;
         this.maxFrames = maxFrames;
-        this.dry = new float[format.sampleCount(maxFrames)];
-        this.mix = new SmoothedParameter(0.0, format.sampleRate(), VinylFrequencyResponse.DEFAULT_SMOOTHING_SECONDS);
+        this.latencyFrames = latencyFrames;
+        this.aligned = new float[format.sampleCount(maxFrames)];
+        if (latencyFrames == 0) {
+            this.line = new float[0];
+        } else {
+            this.line = new float[format.sampleCount(latencyFrames)];
+        }
     }
 
-    /** {@code true} asks for the vinyl chain. The mix slews there. */
+    public int latencyFrames() {
+        return latencyFrames;
+    }
+
+    /** {@code true} asks for the vinyl chain on the next block. */
     public void setWanted(boolean wanted) {
         this.wanted = wanted;
     }
@@ -43,7 +64,7 @@ public final class LpEngage implements Processor {
         return wanted;
     }
 
-    /** True while the chain is still in the signal, including the fade out. */
+    /** True when the block just processed was the vinyl chain. */
     public boolean engaged() {
         return engaged;
     }
@@ -72,22 +93,45 @@ public final class LpEngage implements Processor {
         if (frames == 0) {
             return;
         }
-        mix.setTarget(wanted ? 1.0 : 0.0);
-        double amount = mix.skip(frames);
-        if (!wanted && amount <= OFF_LEVEL) {
-            setEngaged(false);
-            return;
-        }
-        setEngaged(true);
-        if (amount >= 1.0) {
-            chain.process(buffer, frames);
-            return;
-        }
-        System.arraycopy(buffer, 0, dry, 0, samples);
+        align(buffer, frames);
         chain.process(buffer, frames);
-        double dryGain = 1.0 - amount;
-        for (int i = 0; i < samples; i++) {
-            buffer[i] = (float) ((dry[i] * dryGain) + (buffer[i] * amount));
+        if (!wanted) {
+            System.arraycopy(aligned, 0, buffer, 0, samples);
+        }
+        setEngaged(wanted);
+    }
+
+    /**
+     * Stores this block and writes the copy delayed by {@link #latencyFrames} into {@link #aligned}.
+     * The chain then consumes {@code buffer}. Both outputs refer to the same input time.
+     */
+    private void align(float[] buffer, int frames) {
+        int channels = format.channels();
+        int samples = frames * channels;
+        if (latencyFrames == 0) {
+            System.arraycopy(buffer, 0, aligned, 0, samples);
+            return;
+        }
+        int index = 0;
+        for (int frame = 0; frame < frames; frame++) {
+            int base = write * channels;
+            if (filled == latencyFrames) {
+                for (int channel = 0; channel < channels; channel++) {
+                    aligned[index + channel] = line[base + channel];
+                    line[base + channel] = buffer[index + channel];
+                }
+            } else {
+                for (int channel = 0; channel < channels; channel++) {
+                    line[base + channel] = buffer[index + channel];
+                    aligned[index + channel] = 0f;
+                }
+                filled++;
+            }
+            write++;
+            if (write == latencyFrames) {
+                write = 0;
+            }
+            index += channels;
         }
     }
 

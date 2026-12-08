@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Timeout;
 @Timeout(5)
 public class LpEngageTest {
     @Test
-    public void startsDryThenFadesInAndStopsOnlyWhenTheChainIsGone() {
+    public void offKeepsTheInputAndOnIsTheChainOnTheNextBlock() {
         int[] calls = new int[1];
         int[] edges = new int[1];
         AudioFormat format = new AudioFormat(48_000, 1);
@@ -25,42 +25,59 @@ public class LpEngageTest {
             edges[0]++;
         });
         float[] block = new float[256];
+        block[0] = 0.25f;
         lp.process(block, 256);
         assertFalse(lp.wanted());
         assertFalse(lp.engaged());
-        assertEquals(0, calls[0]);
-        assertEquals(0f, block[0], 0f);
+        assertEquals(1, calls[0]);
+        assertEquals(0.25f, block[0], 0f);
         assertEquals(0, edges[0]);
 
         lp.setWanted(true);
-        lp.process(block, 256);
-        assertTrue(lp.engaged());
-        assertEquals(1, calls[0]);
-        assertTrue(block[0] > 0.05f);
-        assertTrue(block[0] < 1f);
-        assertEquals(1, edges[0]);
-
-        int during = calls[0];
-        lp.setWanted(false);
-        boolean heardWhileLeaving = false;
-        for (int i = 0; i < 400; i++) {
-            if (lp.engaged()) {
-                heardWhileLeaving = true;
-            }
-            lp.process(block, 256);
-            if (!lp.engaged()) {
-                break;
-            }
-        }
-        assertTrue(heardWhileLeaving);
-        assertFalse(lp.engaged());
-        assertTrue(calls[0] > during);
-        int stopped = calls[0];
         block[0] = 0.25f;
         lp.process(block, 256);
-        assertEquals(stopped, calls[0]);
+        assertTrue(lp.engaged());
+        assertEquals(1f, block[0], 0f);
+        assertEquals(1, edges[0]);
+
+        lp.setWanted(false);
+        block[0] = 0.25f;
+        lp.process(block, 256);
+        assertFalse(lp.engaged());
         assertEquals(0.25f, block[0], 0f);
         assertEquals(2, edges[0]);
+    }
+
+    @Test
+    public void theDryPathMatchesTheChainDelay() {
+        AudioFormat format = new AudioFormat(8_000, 1);
+        int latency = 5;
+        LpEngage lp = new LpEngage(format, (buffer, frames) -> {
+            for (int i = frames - 1; i >= 0; i--) {
+                float sample = 0f;
+                if (i >= latency) {
+                    sample = buffer[i - latency];
+                }
+                buffer[i] = sample;
+            }
+        }, 16, latency);
+        float[] off = impulse();
+        lp.process(off, off.length);
+        lp.setWanted(true);
+        float[] on = impulse();
+        LpEngage engaged = new LpEngage(format, (buffer, frames) -> {
+            for (int i = frames - 1; i >= 0; i--) {
+                float sample = 0f;
+                if (i >= latency) {
+                    sample = buffer[i - latency];
+                }
+                buffer[i] = sample;
+            }
+        }, 16, latency);
+        engaged.setWanted(true);
+        engaged.process(on, on.length);
+        assertEquals(latency, peak(off));
+        assertEquals(peak(off), peak(on));
     }
 
     @Test
@@ -73,9 +90,31 @@ public class LpEngageTest {
         assertThrows(IllegalArgumentException.class, () -> {
             new LpEngage(AudioFormat.DEFAULT, null, 8);
         });
+        assertThrows(IllegalArgumentException.class, () -> {
+            new LpEngage(AudioFormat.DEFAULT, chain, 4, -1);
+        });
         LpEngage lp = new LpEngage(AudioFormat.DEFAULT, chain, 4);
         assertThrows(IllegalArgumentException.class, () -> {
             lp.process(new float[2], 8);
         });
+    }
+
+    private static float[] impulse() {
+        float[] block = new float[16];
+        block[0] = 1f;
+        return block;
+    }
+
+    private static int peak(float[] block) {
+        int at = -1;
+        for (int i = 0; i < block.length; i++) {
+            if (block[i] == 1f) {
+                if (at >= 0) {
+                    return -2;
+                }
+                at = i;
+            }
+        }
+        return at;
     }
 }

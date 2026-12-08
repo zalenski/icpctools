@@ -109,12 +109,34 @@ public class NeedleGateTest {
         gate.process(audio, block);
         assertTrue(calls[0] > quiet);
         assertEquals(1, standby[0]);
-        assertEquals(0f, audio[0], 1.0e-5f);
+        assertEquals(0.5f, audio[0], 1.0e-5f);
         gate.process(audio, block);
         assertEquals(1, standby[0]);
         assertEquals(1, settled[0]);
         assertTrue(NeedleGate.FADE_SECONDS >= 0.020);
         assertTrue(NeedleGate.FADE_SECONDS <= 0.050);
+    }
+
+    @Test
+    public void liftNotifiesOnceBeforeTheChain() {
+        int[] lifts = new int[1];
+        int[] seen = new int[1];
+        NeedleGate gate = new NeedleGate(new AudioFormat(48_000, 1), (buffer, frames) -> {
+            seen[0] = lifts[0];
+        });
+        gate.onLift(() -> {
+            lifts[0]++;
+        });
+        float[] block = new float[8];
+        gate.setDown(true);
+        gate.process(block, 8);
+        assertEquals(0, lifts[0]);
+        gate.setDown(false);
+        gate.process(block, 8);
+        assertEquals(1, lifts[0]);
+        assertEquals(1, seen[0]);
+        gate.process(block, 8);
+        assertEquals(1, lifts[0]);
     }
 
     @Test
@@ -136,6 +158,9 @@ public class NeedleGateTest {
         });
         assertThrows(IllegalArgumentException.class, () -> {
             gate.process(new float[2], 2);
+        });
+        assertThrows(IllegalArgumentException.class, () -> {
+            gate.onLift(null);
         });
     }
 }

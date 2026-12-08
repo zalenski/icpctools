@@ -2,37 +2,35 @@ package audiolab;
 
 /**
  * Tonearm in front of the vinyl chain.
- * With the needle up, and after a lift has finished, the block passes through {@code chain}
- * so standby can be a clean signal. Dropping the needle lets that chain run as the groove.
- * Lifting it fades that groove out over {@link #FADE_SECONDS}, while a pre-rendered lift
- * click and thump play. When both have finished, {@link #onStandby} runs once and the next
- * audio eases in over {@link #RESUME_SECONDS}. The fade and the lift are copied from buffers that already exist.
+ * The chain runs on every block, needle up or down, so a delay inside it stays aligned.
+ * With the needle up, and after a lift has finished, that output is the standby signal.
+ * Dropping the needle keeps the same chain. Lifting fades the groove out over
+ * {@link #FADE_SECONDS} while a pre-rendered lift click and thump play. When both have
+ * finished, {@link #onStandby} runs once. {@link #onLift} runs once when the lift
+ * begins, before the chain. The fade and the lift are copied from buffers that already exist.
  * {@link #setDown(boolean)} is safe to call while {@link #process(float[], int)} runs.
  * {@code process} does not allocate.
  */
 public final class NeedleGate implements Processor {
     /** How long the groove takes to reach silence after a lift. */
     public static final double FADE_SECONDS = 0.030;
-    /** How long standby audio takes to rise after a lift. Startup does not use this. */
-    public static final double RESUME_SECONDS = 0.020;
 
     private final AudioFormat format;
     private final Processor chain;
     private final float[] lift;
     private final int liftFrames;
     private final int fadeFrames;
-    private final int resumeFrames;
     private volatile boolean down;
     private volatile int liftsRequested;
     private volatile SmoothedParameter level;
     private volatile Runnable afterLift;
+    private volatile Runnable onLift;
     private volatile Runnable onStandby;
     private int liftsSeen;
+    private boolean liftArmed;
     private int fadeAt = -1;
     private int liftAt = -1;
-    private int resumeAt = -1;
     private boolean standby;
-    private boolean played;
 
     public NeedleGate(AudioFormat format, Processor chain) {
         if (format == null) {
@@ -50,11 +48,6 @@ public final class NeedleGate implements Processor {
             fade = 2;
         }
         this.fadeFrames = fade;
-        int resume = (int) Math.round(format.sampleRate() * RESUME_SECONDS);
-        if (resume < 2) {
-            resume = 2;
-        }
-        this.resumeFrames = resume;
     }
 
     /**
@@ -80,8 +73,21 @@ public final class NeedleGate implements Processor {
     }
 
     /**
+     * Runs on the audio thread once, when a lift begins, before the chain.
+     * The vinyl chain turns off here so the same delay carries that change out
+     * while the lift sound is still playing.
+     */
+    public void onLift(Runnable onLift) {
+        if (onLift == null) {
+            throw new IllegalArgumentException("onLift");
+        }
+        this.onLift = onLift;
+    }
+
+    /**
      * Runs on the audio thread once, when the gate settles into standby.
      * That is the first block, and again after a lift sound has finished.
+     * It runs before the chain, so a switch there is in this block.
      */
     public void onStandby(Runnable onStandby) {
         if (onStandby == null) {
@@ -127,9 +133,8 @@ public final class NeedleGate implements Processor {
             boolean cancel = fadeAt >= 0 || liftAt >= 0;
             fadeAt = -1;
             liftAt = -1;
-            resumeAt = -1;
+            liftArmed = false;
             standby = false;
-            played = true;
             if (cancel) {
                 settled();
             }
@@ -138,26 +143,27 @@ public final class NeedleGate implements Processor {
         }
         boolean fading = fadeAt >= 0 && fadeAt < fadeFrames;
         boolean lifting = liftAt >= 0 && liftAt < liftFrames;
-        if (!fading && !lifting) {
+        if (fading || lifting) {
+            if (!liftArmed) {
+                liftArmed = true;
+                Runnable liftNow = onLift;
+                if (liftNow != null) {
+                    liftNow.run();
+                }
+            }
+        } else {
+            liftArmed = false;
             if (!standby) {
                 standby = true;
-                if (played) {
-                    resumeAt = 0;
-                    played = false;
-                }
                 Runnable standbyNow = onStandby;
                 if (standbyNow != null) {
                     standbyNow.run();
                 }
             }
-            chain.process(buffer, frames);
-            if (resumeAt >= 0) {
-                fadeIn(buffer, frames);
-            }
-            return;
         }
-        if (fading) {
-            chain.process(buffer, frames);
+        chain.process(buffer, frames);
+        if (!fading && !lifting) {
+            return;
         }
         float liftGain = 1f;
         SmoothedParameter gain = level;
@@ -167,8 +173,14 @@ public final class NeedleGate implements Processor {
         int index = 0;
         boolean finishedFade = false;
         for (int frame = 0; frame < frames; frame++) {
+            boolean stillFading = fadeAt >= 0 && fadeAt < fadeFrames;
+            boolean stillLifting = liftAt >= 0 && liftAt < liftFrames;
+            if (!stillFading && !stillLifting) {
+                index += channels;
+                continue;
+            }
             float envelope = 0f;
-            if (fadeAt >= 0 && fadeAt < fadeFrames) {
+            if (stillFading) {
                 envelope = fadeEnvelope(fadeAt);
                 fadeAt++;
                 if (fadeAt >= fadeFrames) {
@@ -176,19 +188,18 @@ public final class NeedleGate implements Processor {
                     finishedFade = true;
                 }
             }
-            boolean addLift = liftAt >= 0 && liftAt < liftFrames;
             for (int channel = 0; channel < channels; channel++) {
                 float sample = 0f;
-                if (fading) {
+                if (stillFading) {
                     sample = buffer[index] * envelope;
                 }
-                if (addLift) {
+                if (stillLifting) {
                     sample = sample + (lift[(liftAt * channels) + channel] * liftGain);
                 }
                 buffer[index] = sample;
                 index++;
             }
-            if (addLift) {
+            if (stillLifting) {
                 liftAt++;
                 if (liftAt >= liftFrames) {
                     liftAt = -1;
@@ -198,31 +209,6 @@ public final class NeedleGate implements Processor {
         if (finishedFade) {
             settled();
         }
-    }
-
-    private void fadeIn(float[] buffer, int frames) {
-        int channels = format.channels();
-        int index = 0;
-        for (int frame = 0; frame < frames; frame++) {
-            float envelope = 1f;
-            if (resumeAt >= 0 && resumeAt < resumeFrames) {
-                envelope = resumeEnvelope(resumeAt);
-                resumeAt++;
-                if (resumeAt >= resumeFrames) {
-                    resumeAt = -1;
-                }
-            }
-            for (int channel = 0; channel < channels; channel++) {
-                buffer[index] = buffer[index] * envelope;
-                index++;
-            }
-        }
-    }
-
-    /** Raised cosine from 0 at frame 0 to 1 at the last resume frame. */
-    private float resumeEnvelope(int frame) {
-        double turn = Math.PI * frame / resumeFrames;
-        return (float) (0.5 * (1.0 - Math.cos(turn)));
     }
 
     private void settled() {

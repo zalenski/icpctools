@@ -146,7 +146,6 @@ public final class LpPlayerUi {
                 NeedleDrop.render(format),
                 BLOCK_FRAMES);
         effects.gate.follow(engine.needleLevel());
-        effects.gate.afterLift(effects.delay::flush);
         Thread audio = new Thread(engine, "audio-lab-player");
         audio.start();
         boolean ready;
@@ -505,7 +504,6 @@ public final class LpPlayerUi {
                             program.reset();
                             sideGeneration.incrementAndGet();
                             engine.setInputSilent(false);
-                            effects.delay.setBypassed(false);
                             effects.lp.setWanted(true);
                             effects.gate.setDown(true);
                             engine.armNeedle();
@@ -864,16 +862,17 @@ public final class LpPlayerUi {
         TransientShaper transients = new TransientShaper(format);
         CrestMeter crest = new CrestMeter(format);
         ProcessorChain chain = new ProcessorChain(eq, bass, saturation, noise, wow);
-        LpEngage lp = new LpEngage(format, chain, BLOCK_FRAMES);
+        LpEngage lp = new LpEngage(format, chain, BLOCK_FRAMES, wow.baseDelayFrames());
         DelayLine delay = new DelayLine(format, delaySeconds);
-        delay.setBypassed(true);
         VolumeCompensation volume = new VolumeCompensation(
                 format,
                 new ProcessorChain(declipper, feedback, deesser, transients, lp, delay, crest));
         NeedleGate gate = new NeedleGate(format, volume);
+        gate.onLift(() -> {
+            lp.setWanted(false);
+        });
         gate.onStandby(() -> {
             lp.setWanted(false);
-            delay.setBypassed(true);
         });
         VuMeter vu = new VuMeter(format, volume);
         return new Effects(
