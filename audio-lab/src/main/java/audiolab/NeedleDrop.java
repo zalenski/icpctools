@@ -2,7 +2,7 @@ package audiolab;
 
 /**
  * A short, gentle needle drop: a dull thump and a soft low-passed click.
- * {@link #renderLift()} is the same idea, quieter, for lifting the needle.
+ * {@link #renderLift()} is the same idea for lifting the needle: a few dB under the drop, loud enough to notice.
  * The lead-in groove after a drop is the chain's own surface noise on silence, not a baked-in crackle.
  * Both sounds rise on a raised cosine so the first sample is zero.
  * Rendering allocates. {@link #mix} does not: the audio thread copies from the buffer.
@@ -19,16 +19,18 @@ public final class NeedleDrop {
     static final float THUMP_LEVEL = 0.32f;
     /** About a quarter of the old unfiltered 0.55 click. */
     static final float CLICK_LEVEL = 0.55f / 4.0f;
-    /** Shorter and quieter than the drop. */
+    /** Shorter than the drop, and a few dB quieter. */
     public static final double LIFT_SECONDS = 0.12;
-    static final float LIFT_THUMP_LEVEL = 0.12f;
-    static final float LIFT_CLICK_LEVEL = CLICK_LEVEL * 0.5f;
+    /** About +5 dB on the old 0.12 thump, still under {@link #THUMP_LEVEL}. */
+    static final float LIFT_THUMP_LEVEL = 0.22f;
+    /** About +5 dB on the old half-click, still under {@link #CLICK_LEVEL}. */
+    static final float LIFT_CLICK_LEVEL = CLICK_LEVEL * 0.9f;
     private static final double CLICK_SECONDS = 0.015;
     private static final double THUMP_DECAY_SECONDS = 0.08;
     private static final double CLICK_DECAY_SECONDS = 0.008;
-    private static final double LIFT_CLICK_SECONDS = 0.012;
-    private static final double LIFT_THUMP_DECAY_SECONDS = 0.045;
-    private static final double LIFT_CLICK_DECAY_SECONDS = 0.006;
+    private static final double LIFT_CLICK_SECONDS = 0.018;
+    private static final double LIFT_THUMP_DECAY_SECONDS = 0.055;
+    private static final double LIFT_CLICK_DECAY_SECONDS = 0.009;
     private static final long DROP_NOISE_SEED = 11L;
     private static final long LIFT_NOISE_SEED = 29L;
 
@@ -62,7 +64,7 @@ public final class NeedleDrop {
     }
 
     /**
-     * An even softer click and thump for lifting the needle.
+     * A click and thump for lifting the needle, a few dB under the drop.
      * The buffer is rendered once and copied on the audio thread.
      */
     public static float[] renderLift(AudioFormat format) {
