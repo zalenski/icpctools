@@ -34,7 +34,15 @@ Absolute delay: the same measurement, minus the mic's input latency and the air 
 
 Compare a speaker's A2DP delay report with the measured value. Write the measured value to the latency property instead of a guess.
 
-The cross-correlation uses the existing `Fft` class.
+Three modes, one selected at a time. The cross-correlation uses the existing `Fft` class.
+
+Passive. Correlate the samples that were sent with the mic signal, continuously, during normal music. Use generalized cross-correlation with phase transform weighting (GCC-PHAT), so transients count and bass and room reverb count less. Left and right often carry the same content, so a peak is hard to assign to one speaker. This gives the common delay well and the L/R difference poorly.
+
+LP. Use the LP crackle and clicks as markers. A click is a short broadband impulse, close to an ideal test signal. Optionally pan some extra clicks hard left or hard right at random, so the source speaker is known. They sound like the record, and they give the L/R difference.
+
+Active. Play an explicit sweep or click, one speaker at a time, when making other sounds is fine. This is the most precise mode, and the fallback.
+
+The window shows how good the measurements are: how many were accepted, the spread or standard deviation of the delay, how sharp the correlation peak is (the peak over the next peak), and the age of the last good value. Weak peaks are rejected. The latency property and the L/R slider are updated only once the estimate is stable enough.
 
 ## Build and install
 
