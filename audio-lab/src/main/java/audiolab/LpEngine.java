@@ -31,6 +31,8 @@ public final class LpEngine implements Runnable {
     private final float[] needle;
     private final SmoothedParameter needleGain;
     private final int blockFrames;
+    private final double sampleRate;
+    private volatile boolean realtimeRequested;
     private final AtomicBoolean armNeedle = new AtomicBoolean();
     private final CountDownLatch started = new CountDownLatch(1);
     private volatile boolean running = true;
@@ -86,6 +88,16 @@ public final class LpEngine implements Runnable {
         this.needle = needle;
         this.needleGain = new SmoothedParameter(1.0, format.sampleRate(), VinylFrequencyResponse.DEFAULT_SMOOTHING_SECONDS);
         this.blockFrames = blockFrames;
+        this.sampleRate = format.sampleRate();
+    }
+
+    /**
+     * Asks the audio thread to take the Mach time-constraint policy.
+     * The thread applies it once. A later {@code false} does not remove it.
+     * Safe to call from the window thread. Default is off.
+     */
+    public void setRealtime(boolean enabled) {
+        realtimeRequested = enabled;
     }
 
     /**
@@ -296,8 +308,13 @@ public final class LpEngine implements Runnable {
         AudioFormat format = source.format();
         float[] block = new float[format.sampleCount(blockFrames)];
         int needleAt = -1;
+        boolean realtimeTried = false;
         try {
             while (running) {
+                if (realtimeRequested && !realtimeTried) {
+                    realtimeTried = true;
+                    MachRealtime.enable(blockFrames, sampleRate, System.err);
+                }
                 String want = outputName.get();
                 String wantRight = rightName.get();
                 if (wantRight != null && wantRight.isEmpty()) {

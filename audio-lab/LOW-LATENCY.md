@@ -46,7 +46,7 @@ Three things set that floor.
 
 - Garbage collection. The audio loop does not allocate. A low-pause collector such as ZGC is the next lever if a pause ever shows up in the histogram.
 - App Nap. While the player window is open, macOS is asked to keep the process user-initiated and latency-critical. The result is logged once. Other systems skip that call.
-- Thread priority. Java on macOS cannot set a real-time I/O priority.
+- Thread priority. Realtime starts off. Checking it, or `--realtime`, asks macOS for a time-constraint policy on the audio thread: the period and the constraint are one block, the computation budget is half of that, and the thread stays preemptible. The call runs on that thread. A failure leaves playback as it was. Other systems skip it.
 - JIT warm-up. The first seconds are the uneven ones.
 
 Java is fine for this player. The delay line, not the runtime, is what a listener would notice, and with a live source it is 0.05 s.

@@ -1,7 +1,9 @@
 package audiolab;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -14,6 +16,7 @@ public class LpPlayerUiTest {
         assertEquals(PlaybackDevices.BLACKHOLE_2CH, options.blackHole);
         assertEquals(NeedleDropSequence.DEFAULT_WAIT_SECONDS, options.waitSeconds, 0.0);
         assertEquals(AudioFormat.DEFAULT_SAMPLE_RATE, options.sampleRate);
+        assertFalse(options.realtime);
     }
 
     @Test
@@ -26,6 +29,9 @@ public class LpPlayerUiTest {
         assertEquals("BlackHole 2ch", options.blackHole);
         assertEquals(2.5, options.waitSeconds, 0.0);
         assertEquals(44_100, options.sampleRate);
+        assertFalse(options.realtime);
+        LpPlayerUi.Options realtime = LpPlayerUi.parse(new String[] {"--realtime"});
+        assertTrue(realtime.realtime);
     }
 
     @Test

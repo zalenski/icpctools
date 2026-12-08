@@ -78,6 +78,7 @@ public final class LpPlayerUi {
         String blackHole = PlaybackDevices.BLACKHOLE_2CH;
         double waitSeconds = NeedleDropSequence.DEFAULT_WAIT_SECONDS;
         int sampleRate = AudioFormat.DEFAULT_SAMPLE_RATE;
+        boolean realtime = false;
         for (int i = 0; i < args.length; i++) {
             String arg = args[i];
             if (arg.equals("--help")) {
@@ -97,6 +98,8 @@ public final class LpPlayerUi {
                 if (!arg.startsWith("--rate=")) {
                     i++;
                 }
+            } else if (arg.equals("--realtime")) {
+                realtime = true;
             } else {
                 throw new IllegalArgumentException("unknown argument: " + arg);
             }
@@ -104,7 +107,7 @@ public final class LpPlayerUi {
         if (blackHole.isEmpty()) {
             throw new IllegalArgumentException("--blackhole needs a value");
         }
-        return new Options(blackHole, waitSeconds, sampleRate);
+        return new Options(blackHole, waitSeconds, sampleRate, realtime);
     }
 
     static void start(Options options) {
@@ -149,6 +152,9 @@ public final class LpPlayerUi {
                 NeedleDrop.render(format),
                 BLOCK_FRAMES);
         effects.gate.follow(engine.needleLevel());
+        if (options.realtime) {
+            engine.setRealtime(true);
+        }
         Thread audio = new Thread(engine, "audio-lab-player");
         audio.start();
         boolean ready;
@@ -438,6 +444,18 @@ public final class LpPlayerUi {
         JLabel status = new JLabel(engine.status());
         status.setAlignmentX(Component.LEFT_ALIGNMENT);
         panel.add(status);
+        JCheckBox realtime = new JCheckBox("Realtime", options.realtime);
+        realtime.setAlignmentX(Component.LEFT_ALIGNMENT);
+        if (options.realtime) {
+            realtime.setEnabled(false);
+        }
+        realtime.addActionListener(event -> {
+            if (realtime.isSelected()) {
+                engine.setRealtime(true);
+                realtime.setEnabled(false);
+            }
+        });
+        panel.add(realtime);
         JCheckBox driftBox = new JCheckBox("Drift correction", true);
         driftBox.setAlignmentX(Component.LEFT_ALIGNMENT);
         driftBox.addActionListener(event -> {
@@ -998,7 +1016,7 @@ public final class LpPlayerUi {
     }
 
     private static String usage() {
-        return "Usage: LpPlayerUi [--blackhole NAME] [--wait SECONDS] [--rate R]";
+        return "Usage: LpPlayerUi [--blackhole NAME] [--wait SECONDS] [--rate R] [--realtime]";
     }
 
     private interface Bypass {
@@ -1068,11 +1086,13 @@ public final class LpPlayerUi {
         final String blackHole;
         final double waitSeconds;
         final int sampleRate;
+        final boolean realtime;
 
-        private Options(String blackHole, double waitSeconds, int sampleRate) {
+        private Options(String blackHole, double waitSeconds, int sampleRate, boolean realtime) {
             this.blackHole = blackHole;
             this.waitSeconds = waitSeconds;
             this.sampleRate = sampleRate;
+            this.realtime = realtime;
         }
     }
 }
