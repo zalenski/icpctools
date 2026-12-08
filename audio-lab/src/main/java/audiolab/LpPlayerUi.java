@@ -600,12 +600,12 @@ public final class LpPlayerUi {
                 if (spent < 0L) {
                     spent = 0L;
                 }
-                boolean down = effects.gate.down();
+                boolean lpOn = effects.lp.engaged();
                 boolean playing;
                 if (snapshot.playbackRate() != null) {
-                    playing = down && snapshot.playbackRate() > 0.0;
+                    playing = lpOn && snapshot.playbackRate() > 0.0;
                 } else {
-                    playing = down;
+                    playing = lpOn;
                 }
                 sideTimer.setRunning(playing);
                 boolean expired = sideTimer.expired();
@@ -631,7 +631,7 @@ public final class LpPlayerUi {
                 if (holding) {
                     program.follow(shown);
                 } else {
-                    action = program.decide(down, shown, expired);
+                    action = program.decide(lpOn, shown, expired);
                 }
                 int generation = sideGeneration.get();
                 if (action == SideProgram.Action.CUT) {
@@ -676,7 +676,7 @@ public final class LpPlayerUi {
                         return;
                     }
                 }
-                long target = SideProgram.pollNanos(down, expired && !holding, update.roundTripNanos());
+                long target = SideProgram.pollNanos(lpOn, expired && !holding, update.roundTripNanos());
                 if (watch.eventsActive()) {
                     eventWait = target;
                 } else {

@@ -50,6 +50,21 @@ public class SideProgramTest {
     }
 
     @Test
+    public void lpOffNeverCutsAndDoesNotCatchUpLater() {
+        SideProgram program = new SideProgram();
+        program.decide(true, track("One", "First", 1.0, 100.0), false);
+        assertEquals(
+                SideProgram.Action.NONE,
+                program.decide(false, track("Two", "Second", 0.0, 80.0), true));
+        assertEquals(
+                SideProgram.Action.NONE,
+                program.decide(true, track("Two", "Second", 1.0, 80.0), true));
+        assertEquals(
+                SideProgram.Action.CUT,
+                program.decide(true, track("Three", "Third", 0.0, 80.0), false));
+    }
+
+    @Test
     public void needleUpAndTheFirstLookDoNothing() {
         SideProgram program = new SideProgram();
         NowPlaying playing = track("One", "Album", 1.0, 10.0);

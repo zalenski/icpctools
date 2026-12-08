@@ -2,8 +2,9 @@ package audiolab;
 
 /**
  * Play time since the needle drop.
- * It runs only while the needle is down and the player is going, so a pause does not
- * use up the side. {@link #setRunning(boolean)} and {@link #setSideSeconds(double)} are
+ * The window runs it only while LP is on and the player is going, so standby, an
+ * unchecked LP box, and a pause do not use up the side.
+ * {@link #setRunning(boolean)} and {@link #setSideSeconds(double)} are
  * safe to call from another thread.
  */
 public final class SideTimer {

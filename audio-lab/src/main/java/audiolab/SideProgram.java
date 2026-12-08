@@ -2,6 +2,9 @@ package audiolab;
 
 /**
  * When to end a side, and how fast to ask now-playing again.
+ * This runs only while the LP chain is on. With LP off, playback is left alone:
+ * no cut, no pause, and no lift. The current track is still remembered, so turning
+ * LP back on does not treat what played in between as a new side.
  * After {@link SideTimer#expired()} the window keeps polling, about one round trip apart,
  * and the next track change runs out the same way as an album change.
  * A track change onto a different album does that even before the side has run out.
@@ -41,11 +44,17 @@ public final class SideProgram {
         previous = current;
     }
 
-    public synchronized Action decide(boolean needleDown, NowPlaying current, boolean sideExpired) {
+    public synchronized Action decide(boolean lpOn, NowPlaying current, boolean sideExpired) {
         if (current == null) {
             throw new IllegalArgumentException("current");
         }
-        if (!needleDown || latched) {
+        if (!lpOn) {
+            if (current.hasTrack()) {
+                previous = current;
+            }
+            return Action.NONE;
+        }
+        if (latched) {
             return Action.NONE;
         }
         if (!current.hasTrack()) {
@@ -66,11 +75,11 @@ public final class SideProgram {
 
     /**
      * Target time from the start of one poll to the start of the next.
-     * After the side has run out, that is one measured round trip, so the call
-     * that just finished leaves no extra gap. Otherwise about once a second.
+     * After the side has run out and LP is on, that is one measured round trip,
+     * so the call that just finished leaves no extra gap. Otherwise about once a second.
      */
-    public static long pollNanos(boolean needleDown, boolean sideExpired, long roundTripNanos) {
-        if (needleDown && sideExpired) {
+    public static long pollNanos(boolean lpOn, boolean sideExpired, long roundTripNanos) {
+        if (lpOn && sideExpired) {
             if (roundTripNanos > 0L) {
                 return roundTripNanos;
             }
