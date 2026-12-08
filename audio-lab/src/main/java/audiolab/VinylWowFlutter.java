@@ -181,19 +181,12 @@ public final class VinylWowFlutter implements Processor {
         if (t == 0.0) {
             return line[index(i1)];
         }
-        double y0 = line[index(i1 - 1)];
-        double y1 = line[index(i1)];
-        double y2 = line[index(i1 + 1)];
-        double y3 = line[index(i1 + 2)];
-        double t2 = t * t;
-        double t3 = t2 * t;
-        double h00 = (2.0 * t3) - (3.0 * t2) + 1.0;
-        double h10 = t3 - (2.0 * t2) + t;
-        double h01 = (-2.0 * t3) + (3.0 * t2);
-        double h11 = t3 - t2;
-        double m1 = 0.5 * (y2 - y0);
-        double m2 = 0.5 * (y3 - y1);
-        return (float) ((h00 * y1) + (h10 * m1) + (h01 * y2) + (h11 * m2));
+        return Hermite.interpolate(
+                line[index(i1 - 1)],
+                line[index(i1)],
+                line[index(i1 + 1)],
+                line[index(i1 + 2)],
+                t);
     }
 
     private int index(int pos) {

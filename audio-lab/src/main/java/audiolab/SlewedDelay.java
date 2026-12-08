@@ -4,6 +4,7 @@ package audiolab;
  * One channel of delay. The ring is allocated here.
  * {@link #push(float)} slews toward the target and does not allocate.
  * A delay of zero returns the sample just stored.
+ * Fractional positions use {@link Hermite}, the same 4-point Catmull-Rom curve as {@link VinylWowFlutter}.
  */
 final class SlewedDelay {
     private final float[] line;
@@ -19,7 +20,12 @@ final class SlewedDelay {
         if (sampleRate <= 0) {
             throw new IllegalArgumentException("sampleRate");
         }
-        this.line = new float[maxDelaySamples + 1];
+        // Ages 0 through maxDelay are the delay itself. Catmull-Rom also reads one
+        // sample older than that interval, which is age maxDelay + 1 when the delay
+        // is just under the maximum, and one sample newer. The newer tap is already
+        // in the ring except below one sample, where it has not been written yet.
+        // Two extra slots keep the older tap from wrapping onto the newest sample.
+        this.line = new float[maxDelaySamples + 3];
         this.delay = new SmoothedParameter(initialSamples, sampleRate, smoothingSeconds);
         this.maxDelay = maxDelaySamples;
         this.sampleRate = sampleRate;
@@ -63,16 +69,24 @@ final class SlewedDelay {
     private float read(double delaySamples) {
         double readPos = writePos - delaySamples;
         double floored = Math.floor(readPos);
-        double fraction = readPos - floored;
-        int i0 = wrap((int) floored, line.length);
-        if (fraction == 0.0) {
-            return line[i0];
+        double t = readPos - floored;
+        int i1 = (int) floored;
+        if (t == 0.0) {
+            return at(i1);
         }
-        int i1 = i0 + 1;
-        if (i1 == line.length) {
-            i1 = 0;
+        return Hermite.interpolate(at(i1 - 1), at(i1), at(i1 + 1), at(i1 + 2), t);
+    }
+
+    /**
+     * Sample at an unwrapped index. A tap newer than the sample just stored, or older
+     * than the ring, is silence, so the ends do not borrow audio from the other side.
+     */
+    private float at(int index) {
+        int age = writePos - index;
+        if (age < 0 || age >= line.length) {
+            return 0f;
         }
-        return (float) (line[i0] * (1.0 - fraction) + line[i1] * fraction);
+        return line[wrap(index, line.length)];
     }
 
     private static int wrap(int index, int length) {
