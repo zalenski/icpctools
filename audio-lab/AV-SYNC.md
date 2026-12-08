@@ -24,6 +24,18 @@ Report the measured output delay plus the latency the playback device itself rep
 
 Device latency in the current driver is 0, and the same constant is also the safety offset and the stream latency. The fork should publish the intended delay once. A client that adds all three would otherwise count a non-zero constant twice.
 
+## Measuring latency
+
+A built-in Mac mic, or a USB mic, is fast in itself. In Core Audio that is a few milliseconds: the converter plus a 64–256 frame buffer, about 1.5–5 ms at 48 kHz, and USB adds about 1 ms. Through Java Sound the JDK buffer and the capture buffer add more, probably 10–30 ms depending on fill. Those are typical figures, not measured here.
+
+Relative delay: play a sweep or a click on the left, then on the right, record both, and cross-correlate. The difference is exact regardless of the mic latency, because that delay is in both recordings. That difference could set the L/R slider.
+
+Absolute delay: the same measurement, minus the mic's input latency and the air path (about 2.9 ms per meter). Calibrate with the Mac's built-in speaker and mic, or use the input latency Core Audio reports.
+
+Compare a speaker's A2DP delay report with the measured value. Write the measured value to the latency property instead of a guess.
+
+The cross-correlation uses the existing `Fft` class.
+
 ## Build and install
 
 Ad hoc signing is enough on your own Apple Silicon Mac. `CODE_SIGN_IDENTITY="-"` needs no developer account. Developer ID and notarization are only for a build you hand to someone else. Install the plugin in `/Library/Audio/Plug-Ins/HAL`, then `sudo killall coreaudiod`.
