@@ -33,7 +33,13 @@ import javax.swing.BorderFactory;
  * Run with {@code ./gradlew runPlayer} or {@code ant runPlayer} from {@code audio-lab}.
  */
 public final class LpPlayerUi {
+    /** Capture line. About 21 ms at 48 kHz. */
     static final int BUFFER_FRAMES = 1024;
+    /**
+     * Playback line. About 85 ms at 48 kHz.
+     * Bluetooth already adds its own delay, so the extra room is for underruns.
+     */
+    static final int OUTPUT_BUFFER_FRAMES = 4096;
     static final int BLOCK_FRAMES = 256;
 
     private LpPlayerUi() {
@@ -134,7 +140,7 @@ public final class LpPlayerUi {
         LpEngine engine = new LpEngine(
                 source,
                 new ProcessorChain(effects.gate, effects.vu),
-                deviceName -> new JavaSoundSink(format, PcmEncoding.S16LE, BUFFER_FRAMES, deviceName),
+                deviceName -> new JavaSoundSink(format, PcmEncoding.S16LE, OUTPUT_BUFFER_FRAMES, deviceName),
                 selected,
                 NeedleDrop.render(format),
                 BLOCK_FRAMES);
