@@ -488,6 +488,9 @@ public final class LpPlayerUi {
                             engine.setInputSilent(false);
                             effects.gate.setDown(true);
                             engine.armNeedle();
+                            SwingUtilities.invokeLater(() -> {
+                                message.setText(clearedOnResume(message.getText()));
+                            });
                         }
                     }, new SystemClock(), seconds).run();
                 } catch (InterruptedException ex) {
@@ -909,6 +912,20 @@ public final class LpPlayerUi {
             throw new IllegalArgumentException(flag + " must be positive");
         }
         return value;
+    }
+
+    /**
+     * Side and album notices stay up while the needle is lifted.
+     * The next drop, when playback starts again, clears only those two.
+     */
+    static String clearedOnResume(String current) {
+        if ("Side ended".equals(current) || "Album changed".equals(current)) {
+            return " ";
+        }
+        if (current == null) {
+            return " ";
+        }
+        return current;
     }
 
     private static String usage() {
