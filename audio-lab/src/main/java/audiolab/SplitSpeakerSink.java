@@ -10,7 +10,7 @@ package audiolab;
  * toward the new delay, so a change while audio is running does not jump the sample.
  * An integer delay that is already settled reads the stored sample unchanged.
  */
-public final class SplitSpeakerSink implements AudioSink {
+public final class SplitSpeakerSink implements AudioSink, SpeakerOffset.Sides {
     public enum Side {
         LEFT,
         RIGHT
@@ -86,29 +86,20 @@ public final class SplitSpeakerSink implements AudioSink {
     }
 
     /** Audio thread or control thread. The new delay is reached by slewing, not by a jump. */
+    @Override
+    public void setDelayMillis(Side side, double millis) {
+        if (side == null) {
+            throw new IllegalArgumentException("side");
+        }
+        output(side).delay.setTargetMillis(millis);
+    }
+
+    /** Audio thread or control thread. The new delay is reached by slewing, not by a jump. */
     public void setDelaySamples(Side side, int samples) {
         if (side == null) {
             throw new IllegalArgumentException("side");
         }
         checkDelay(samples, maxDelay, side.name());
-        output(side).delay.setTarget(samples);
-    }
-
-    /**
-     * Delay in milliseconds at this sink's sample rate.
-     * {@code samples = millis * sampleRate / 1000}. An exact number of samples stays exact.
-     */
-    public void setDelayMillis(Side side, double millis) {
-        if (side == null) {
-            throw new IllegalArgumentException("side");
-        }
-        if (!Double.isFinite(millis) || millis < 0.0) {
-            throw new IllegalArgumentException("millis must be >= 0");
-        }
-        double samples = millis * sampleRate / 1000.0;
-        if (samples > maxDelay) {
-            throw new IllegalArgumentException("delay is longer than the buffer");
-        }
         output(side).delay.setTarget(samples);
     }
 
@@ -163,22 +154,11 @@ public final class SplitSpeakerSink implements AudioSink {
         }
     }
 
-    private static int wrap(int index, int length) {
-        int wrapped = index % length;
-        if (wrapped < 0) {
-            wrapped += length;
-        }
-        return wrapped;
-    }
-
     private static final class Output {
         private final AudioSink sink;
         private final int channels;
-        private final float[] line;
         private final float[] scratch;
-        private final SmoothedParameter delay;
-        private final int maxDelay;
-        private int writePos;
+        private final SlewedDelay delay;
 
         private Output(
                 AudioSink sink,
@@ -194,46 +174,17 @@ public final class SplitSpeakerSink implements AudioSink {
                 channelCount = 2;
             }
             this.channels = channelCount;
-            this.line = new float[maxDelaySamples + 1];
             this.scratch = new float[maxFrames * this.channels];
-            this.delay = new SmoothedParameter(delaySamples, sampleRate, smoothingSeconds);
-            this.maxDelay = maxDelaySamples;
+            this.delay = new SlewedDelay(delaySamples, maxDelaySamples, sampleRate, smoothingSeconds);
         }
 
         private void push(float sample, int frame) {
-            line[writePos] = sample;
-            double samples = delay.next();
-            if (samples < 0.0) {
-                samples = 0.0;
-            }
-            if (samples > maxDelay) {
-                samples = maxDelay;
-            }
-            float delayed = read(samples);
+            float delayed = delay.push(sample);
             int at = frame * channels;
             scratch[at] = delayed;
             if (channels == 2) {
                 scratch[at + 1] = delayed;
             }
-            writePos++;
-            if (writePos == line.length) {
-                writePos = 0;
-            }
-        }
-
-        private float read(double delaySamples) {
-            double readPos = writePos - delaySamples;
-            double floored = Math.floor(readPos);
-            double fraction = readPos - floored;
-            int i0 = wrap((int) floored, line.length);
-            if (fraction == 0.0) {
-                return line[i0];
-            }
-            int i1 = i0 + 1;
-            if (i1 == line.length) {
-                i1 = 0;
-            }
-            return (float) (line[i0] * (1.0 - fraction) + line[i1] * fraction);
         }
     }
 }

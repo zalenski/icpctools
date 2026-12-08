@@ -236,6 +236,101 @@ public class LpEngineTest {
     }
 
     @Test
+    public void oneStereoOutputMatchesTheSplitDelay() {
+        double[] offsets = new double[] {20.0, -20.0, 0.0};
+        for (int n = 0; n < offsets.length; n++) {
+            assertStereoMatchesSplit(offsets[n]);
+        }
+    }
+
+    @Test
+    public void aMonoOutputIgnoresTheDelay() {
+        AudioFormat mono = new AudioFormat(1_000, 1);
+        int frames = 32;
+        float[] input = new float[frames];
+        for (int i = 0; i < frames; i++) {
+            input[i] = 0.01f * (i + 1);
+        }
+        List<float[]> written = new ArrayList<>();
+        LpEngine engine = new LpEngine(
+                new ScriptedSource(mono, input),
+                new ProcessorChain(),
+                name -> new MemorySink(mono, written),
+                "Speakers",
+                new float[] {0f},
+                8);
+        engine.setRightDelayMillis(200.0);
+        engine.run();
+        int at = 0;
+        for (int chunk = 0; chunk < written.size(); chunk++) {
+            float[] block = written.get(chunk);
+            for (int i = 0; i < block.length; i++) {
+                assertEquals(input[at], block[i], 0f);
+                at++;
+            }
+        }
+        assertEquals(frames, at);
+    }
+
+    private static void assertStereoMatchesSplit(double millis) {
+        AudioFormat stereo = new AudioFormat(1_000, 2);
+        int frames = 48;
+        int block = 16;
+        float[] input = new float[frames * 2];
+        input[0] = 1f;
+        input[1] = 0.4f;
+        input[8] = -0.3f;
+        input[9] = 0.8f;
+        List<float[]> written = new ArrayList<>();
+        LpEngine engine = new LpEngine(
+                new ScriptedSource(stereo, input),
+                new ProcessorChain(),
+                name -> new MemorySink(stereo, written),
+                "Speakers",
+                new float[] {0f, 0f},
+                block);
+        engine.setRightDelayMillis(millis);
+        engine.run();
+
+        CapturingSide left = new CapturingSide(new AudioFormat(1_000, 2), frames);
+        CapturingSide right = new CapturingSide(new AudioFormat(1_000, 2), frames);
+        SplitSpeakerSink sink = new SplitSpeakerSink(
+                stereo,
+                left,
+                right,
+                SplitSpeakerSink.ChannelMode.DUPLICATE,
+                SplitSpeakerSink.ChannelMode.DUPLICATE,
+                0,
+                0,
+                LpEngine.delayBudget(stereo.sampleRate()),
+                block,
+                SplitSpeakerSink.DEFAULT_SMOOTHING_SECONDS);
+        LpEngine.applyRightDelay(sink, millis);
+        int at = 0;
+        while (at < frames) {
+            int count = block;
+            if (at + count > frames) {
+                count = frames - at;
+            }
+            float[] chunk = new float[count * 2];
+            System.arraycopy(input, at * 2, chunk, 0, chunk.length);
+            sink.write(chunk, count);
+            at += count;
+        }
+        int frame = 0;
+        for (int chunk = 0; chunk < written.size(); chunk++) {
+            float[] samples = written.get(chunk);
+            int count = samples.length / 2;
+            for (int i = 0; i < count; i++) {
+                assertEquals(left.sample(frame), samples[i * 2], 0f);
+                assertEquals(right.sample(frame), samples[i * 2 + 1], 0f);
+                frame++;
+            }
+        }
+        assertEquals(frames, frame);
+    }
+
+    @Test
     public void negativeDelayHoldsTheRightSide() {
         AudioFormat stereo = new AudioFormat(1_000, 2);
         AudioFormat side = new AudioFormat(1_000, 2);

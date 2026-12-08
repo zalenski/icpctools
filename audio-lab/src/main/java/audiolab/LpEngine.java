@@ -32,6 +32,8 @@ public final class LpEngine implements Runnable {
     private final SmoothedParameter needleGain;
     private final int blockFrames;
     private final double sampleRate;
+    /** Null when the stream is mono. One stereo device delays a channel here. */
+    private final StereoDelay stereoDelay;
     private volatile boolean realtimeRequested;
     private final AtomicBoolean armNeedle = new AtomicBoolean();
     private final CountDownLatch started = new CountDownLatch(1);
@@ -90,6 +92,14 @@ public final class LpEngine implements Runnable {
         this.needleGain = new SmoothedParameter(1.0, format.sampleRate(), VinylFrequencyResponse.DEFAULT_SMOOTHING_SECONDS);
         this.blockFrames = blockFrames;
         this.sampleRate = format.sampleRate();
+        if (format.channels() == 2) {
+            this.stereoDelay = new StereoDelay(
+                    format.sampleRate(),
+                    delayBudget(format.sampleRate()),
+                    SplitSpeakerSink.DEFAULT_SMOOTHING_SECONDS);
+        } else {
+            this.stereoDelay = null;
+        }
     }
 
     /**
@@ -150,8 +160,10 @@ public final class LpEngine implements Runnable {
     }
 
     /**
-     * Alignment between the two playback devices, in milliseconds.
+     * Alignment of the two channels, in milliseconds.
      * Positive delays the left side (slider to the right). Negative delays the right side (slider to the left).
+     * Two devices use the per-device delay. One stereo device delays that device's channels the same way.
+     * A mono output ignores this.
      */
     public void setRightDelayMillis(double millis) {
         if (!Double.isFinite(millis) || millis < -MAX_RIGHT_DELAY_MILLIS || millis > MAX_RIGHT_DELAY_MILLIS) {
@@ -404,6 +416,9 @@ public final class LpEngine implements Runnable {
                 long captured = capturedFrames(frames);
                 long now = System.nanoTime();
                 noteInput(sink, captured, now);
+                if (stereoDelay != null && !(sink instanceof SplitOutput) && sink.format().channels() == 2) {
+                    stereoDelay.apply(block, frames, rightDelayMillis);
+                }
                 sink.write(block, frames);
                 publishClocks(sink);
             }
@@ -430,13 +445,7 @@ public final class LpEngine implements Runnable {
         if (!Double.isFinite(millis) || millis < -MAX_RIGHT_DELAY_MILLIS || millis > MAX_RIGHT_DELAY_MILLIS) {
             throw new IllegalArgumentException("delay");
         }
-        if (millis > 0.0) {
-            sink.setDelayMillis(SplitSpeakerSink.Side.LEFT, millis);
-            sink.setDelayMillis(SplitSpeakerSink.Side.RIGHT, 0.0);
-        } else {
-            sink.setDelayMillis(SplitSpeakerSink.Side.LEFT, 0.0);
-            sink.setDelayMillis(SplitSpeakerSink.Side.RIGHT, -millis);
-        }
+        SpeakerOffset.assign(sink, millis);
     }
 
     private void publishOverflows() {
