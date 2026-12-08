@@ -291,15 +291,26 @@ public final class LpPlayerUi {
             engine.setNeedleDb(db);
         }));
 
-        JButton bypass = new JButton("Bypass: off");
-        bypass.setAlignmentX(Component.LEFT_ALIGNMENT);
-        panel.add(bypass);
-
-        JCheckBox noLp = checkBox("No LP", false);
-        noLp.addActionListener(event -> {
-            effects.chain.setBypassed(noLp.isSelected());
+        JCheckBox lp = checkBox("LP", false);
+        AtomicBoolean lpFromAudio = new AtomicBoolean(false);
+        effects.lp.onEngaged(() -> {
+            boolean on = effects.lp.engaged();
+            SwingUtilities.invokeLater(() -> {
+                lpFromAudio.set(true);
+                lp.setSelected(on);
+                lpFromAudio.set(false);
+            });
         });
-        panel.add(noLp);
+        lp.addActionListener(event -> {
+            if (lpFromAudio.get()) {
+                return;
+            }
+            effects.lp.setWanted(lp.isSelected());
+            lpFromAudio.set(true);
+            lp.setSelected(effects.lp.engaged());
+            lpFromAudio.set(false);
+        });
+        panel.add(lp);
         JCheckBox feedbackBasic = checkBox("Feedback: basic", false);
         JCheckBox feedbackEarly = checkBox("Feedback: early", false);
         feedbackBasic.addActionListener(event -> {
@@ -486,6 +497,8 @@ public final class LpPlayerUi {
                             program.reset();
                             sideGeneration.incrementAndGet();
                             engine.setInputSilent(false);
+                            effects.delay.setBypassed(false);
+                            effects.lp.setWanted(true);
                             effects.gate.setDown(true);
                             engine.armNeedle();
                             SwingUtilities.invokeLater(() -> {
@@ -525,15 +538,6 @@ public final class LpPlayerUi {
             }, "audio-lab-lift");
             worker.setDaemon(true);
             worker.start();
-        });
-        bypass.addActionListener(event -> {
-            boolean next = !effects.chain.bypassed();
-            effects.chain.setBypassed(next);
-            if (next) {
-                bypass.setText("Bypass: on");
-            } else {
-                bypass.setText("Bypass: off");
-            }
         });
         output.addActionListener(event -> {
             Object item = output.getSelectedItem();
@@ -845,14 +849,20 @@ public final class LpPlayerUi {
         TransientShaper transients = new TransientShaper(format);
         CrestMeter crest = new CrestMeter(format);
         ProcessorChain chain = new ProcessorChain(eq, bass, saturation, noise, wow);
+        LpEngage lp = new LpEngage(format, chain, BLOCK_FRAMES);
         DelayLine delay = new DelayLine(format, delaySeconds);
+        delay.setBypassed(true);
         VolumeCompensation volume = new VolumeCompensation(
                 format,
-                new ProcessorChain(declipper, feedback, deesser, transients, chain, delay, crest));
+                new ProcessorChain(declipper, feedback, deesser, transients, lp, delay, crest));
         NeedleGate gate = new NeedleGate(format, volume);
+        gate.onStandby(() -> {
+            lp.setWanted(false);
+            delay.setBypassed(true);
+        });
         VuMeter vu = new VuMeter(format, volume);
         return new Effects(
-                eq, bass, saturation, noise, wow, feedback, declipper, deesser, transients, crest, vu, chain, gate, delay, volume);
+                eq, bass, saturation, noise, wow, feedback, declipper, deesser, transients, crest, vu, lp, gate, delay, volume);
     }
 
     private static String escape(String text) {
@@ -956,7 +966,7 @@ public final class LpPlayerUi {
         final TransientShaper transients;
         final CrestMeter crest;
         final VuMeter vu;
-        final ProcessorChain chain;
+        final LpEngage lp;
         final NeedleGate gate;
         final DelayLine delay;
         final VolumeCompensation volume;
@@ -973,7 +983,7 @@ public final class LpPlayerUi {
                 TransientShaper transients,
                 CrestMeter crest,
                 VuMeter vu,
-                ProcessorChain chain,
+                LpEngage lp,
                 NeedleGate gate,
                 DelayLine delay,
                 VolumeCompensation volume) {
@@ -988,7 +998,7 @@ public final class LpPlayerUi {
             this.transients = transients;
             this.crest = crest;
             this.vu = vu;
-            this.chain = chain;
+            this.lp = lp;
             this.gate = gate;
             this.delay = delay;
             this.volume = volume;

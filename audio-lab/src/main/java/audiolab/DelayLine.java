@@ -35,6 +35,7 @@ public final class DelayLine implements Processor {
 
     private final AtomicInteger flush = new AtomicInteger();
     private final AtomicInteger silenceNewest = new AtomicInteger(NO_SILENCE);
+    private volatile boolean bypassed;
     private int writeFrame;
     private int filled;
     private int appliedFlush;
@@ -91,6 +92,18 @@ public final class DelayLine implements Processor {
     }
 
     /**
+     * When true, the block passes through and the stored audio stays put.
+     * A pending flush or silence still applies. Safe to call while {@link #process(float[], int)} runs.
+     */
+    public void setBypassed(boolean bypassed) {
+        this.bypassed = bypassed;
+    }
+
+    public boolean bypassed() {
+        return bypassed;
+    }
+
+    /**
      * Zeroes the newest {@code frames} that are buffered and have not played yet.
      * Older frames stay. A count past the buffered audio clears the whole line.
      * Safe to call while {@link #process(float[], int)} runs. The audio thread applies it.
@@ -128,7 +141,7 @@ public final class DelayLine implements Processor {
         if (newest != NO_SILENCE) {
             zeroNewest(newest);
         }
-        if (frames == 0) {
+        if (frames == 0 || bypassed) {
             return;
         }
         int index = 0;

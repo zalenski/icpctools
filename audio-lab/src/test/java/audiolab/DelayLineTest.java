@@ -2,6 +2,7 @@ package audiolab;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -89,6 +90,27 @@ public class DelayLineTest {
         DelayLine delay = new DelayLine(AudioFormat.DEFAULT);
         assertEquals(Math.round(AudioFormat.DEFAULT_SAMPLE_RATE * DelayLine.DEFAULT_SECONDS), delay.delayFrames());
         assertEquals(0.2, DelayLine.DEFAULT_SECONDS, 0.0);
+    }
+
+    @Test
+    public void bypassLeavesTheLiveBlockAndTheStoredAudio() {
+        AudioFormat format = new AudioFormat(10, 1);
+        DelayLine delay = new DelayLine(format, 0.3);
+        float[] first = new float[] {0.5f, 0f, 0f};
+        delay.process(first, 1);
+        assertEquals(0f, first[0], 0f);
+        delay.setBypassed(true);
+        assertTrue(delay.bypassed());
+        float[] live = new float[] {0.2f, 0.3f};
+        delay.process(live, 2);
+        assertEquals(0.2f, live[0], 0f);
+        assertEquals(0.3f, live[1], 0f);
+        delay.setBypassed(false);
+        float[] next = new float[] {0f, 0f, 0f};
+        delay.process(next, 3);
+        assertEquals(0f, next[0], 0f);
+        assertEquals(0f, next[1], 0f);
+        assertEquals(0.5f, next[2], 0f);
     }
 
     @Test

@@ -11,20 +11,26 @@ import org.junit.jupiter.api.Timeout;
 @Timeout(5)
 public class NeedleGateTest {
     @Test
-    public void needleUpIsSilenceAndSkipsTheChain() {
+    public void needleUpPassesAudioAndRunsTheChain() {
         int[] calls = new int[1];
+        int[] standby = new int[1];
         NeedleGate gate = new NeedleGate(AudioFormat.DEFAULT, (buffer, frames) -> {
             calls[0]++;
-            buffer[0] = 1f;
+            buffer[0] = buffer[0] + 0.25f;
+        });
+        gate.onStandby(() -> {
+            standby[0]++;
         });
         float[] block = new float[] {0.5f, -0.25f, 0.5f, -0.25f, 0.8f, -0.8f};
         gate.process(block, 2);
+        gate.process(block, 2);
         assertFalse(gate.down());
-        assertEquals(0, calls[0]);
-        assertEquals(0f, block[0], 0f);
-        assertEquals(0f, block[1], 0f);
-        assertEquals(0f, block[2], 0f);
-        assertEquals(0f, block[3], 0f);
+        assertEquals(2, calls[0]);
+        assertEquals(1, standby[0]);
+        assertEquals(1.0f, block[0], 0f);
+        assertEquals(-0.25f, block[1], 0f);
+        assertEquals(0.5f, block[2], 0f);
+        assertEquals(-0.25f, block[3], 0f);
         assertEquals(0.8f, block[4], 0f);
         assertEquals(-0.8f, block[5], 0f);
     }
@@ -96,11 +102,16 @@ public class NeedleGateTest {
         assertEquals(lift[liftFrames - 1] * 0.5f, heard[liftFrames - 1], 1.0e-5f);
         assertTrue(calls[0] > playing);
         int quiet = calls[0];
+        int[] standby = new int[1];
+        gate.onStandby(() -> {
+            standby[0]++;
+        });
         gate.process(audio, block);
-        assertEquals(quiet, calls[0]);
-        for (int i = 0; i < block; i++) {
-            assertEquals(0f, audio[i], 0f);
-        }
+        assertTrue(calls[0] > quiet);
+        assertEquals(1, standby[0]);
+        assertEquals(0f, audio[0], 1.0e-5f);
+        gate.process(audio, block);
+        assertEquals(1, standby[0]);
         assertEquals(1, settled[0]);
         assertTrue(NeedleGate.FADE_SECONDS >= 0.020);
         assertTrue(NeedleGate.FADE_SECONDS <= 0.050);
