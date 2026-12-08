@@ -7,6 +7,7 @@ import javax.sound.sampled.TargetDataLine;
  * Captures a {@link TargetDataLine} into caller-owned float blocks.
  * Partial line reads are accumulated until a whole frame is available.
  * The byte buffer is allocated once. A null mixer name selects the platform default input.
+ * Just before each read, a full line buffer or a capture-position gap counts one overflow.
  */
 public final class JavaSoundSource implements AudioSource, CaptureClock, AutoCloseable {
     private final AudioFormat format;
@@ -15,6 +16,7 @@ public final class JavaSoundSource implements AudioSource, CaptureClock, AutoClo
     private final byte[] bytes;
     private final int frameBytes;
     private final int bufferFrames;
+    private final CaptureOverflow overflowWatch;
     private int filled;
     private volatile long framesRead;
     private boolean closed;
@@ -28,6 +30,7 @@ public final class JavaSoundSource implements AudioSource, CaptureClock, AutoClo
         this.bufferFrames = bufferFrames;
         this.frameBytes = encoding.bytesPerFrame(format.channels());
         this.bytes = new byte[JavaSoundFormats.bufferBytes(format, encoding, bufferFrames)];
+        this.overflowWatch = new CaptureOverflow(new OverflowLog(), format.sampleRate(), frameBytes);
         try {
             this.line = JavaSoundLines.openInput(format, encoding, bufferFrames, mixerName);
         } catch (LineUnavailableException ex) {
@@ -57,6 +60,16 @@ public final class JavaSoundSource implements AudioSource, CaptureClock, AutoClo
     }
 
     @Override
+    public long overflows() {
+        return overflowWatch.count();
+    }
+
+    @Override
+    public int drainOverflows(java.io.PrintStream out) {
+        return overflowWatch.log().drain(out);
+    }
+
+    @Override
     public int read(float[] buffer) {
         if (closed) {
             throw new IllegalStateException("source is closed");
@@ -65,6 +78,19 @@ public final class JavaSoundSource implements AudioSource, CaptureClock, AutoClo
         if (capacity > bufferFrames) {
             throw new IllegalArgumentException("buffer exceeds the line block size");
         }
+        int available = 0;
+        int bufferBytes = 0;
+        long position = 0L;
+        if (line.isOpen()) {
+            available = line.available();
+            bufferBytes = line.getBufferSize();
+            position = line.getLongFramePosition();
+        }
+        long consumed = framesRead;
+        if (frameBytes > 0) {
+            consumed += filled / frameBytes;
+        }
+        overflowWatch.observe(available, bufferBytes, position, consumed, System.currentTimeMillis());
         int want = capacity * frameBytes;
         while (filled < want) {
             int count = line.read(bytes, filled, want - filled);

@@ -48,6 +48,7 @@ public final class LpEngine implements Runnable {
     private volatile double rightFillMillis = Double.NaN;
     private volatile double rightTargetMillis = Double.NaN;
     private volatile long rightUnderruns;
+    private volatile long inputOverflows;
     private volatile boolean rightClockActive;
     private volatile OutputMeter mainMeter;
     private volatile OutputMeter rightMeter;
@@ -194,6 +195,11 @@ public final class LpEngine implements Runnable {
         return rightUnderruns;
     }
 
+    /** Capture overflows since the input opened. */
+    public long inputOverflows() {
+        return inputOverflows;
+    }
+
     /**
      * Prints underrun lines stored since the last call.
      * The window calls this off the audio thread.
@@ -206,6 +212,16 @@ public final class LpEngine implements Runnable {
         }
         if (right != null) {
             right.drainUnderruns(out);
+        }
+    }
+
+    /**
+     * Prints capture-overflow lines stored since the last call.
+     * The window calls this off the audio thread.
+     */
+    public void drainOverflows(PrintStream out) {
+        if (source instanceof CaptureClock) {
+            ((CaptureClock) source).drainOverflows(out);
         }
     }
 
@@ -332,6 +348,7 @@ public final class LpEngine implements Runnable {
                 if (!running) {
                     return;
                 }
+                publishOverflows();
                 if (frames < 0) {
                     status = "input ended";
                     return;
@@ -396,6 +413,12 @@ public final class LpEngine implements Runnable {
         } else {
             sink.setDelayMillis(SplitSpeakerSink.Side.LEFT, 0.0);
             sink.setDelayMillis(SplitSpeakerSink.Side.RIGHT, -millis);
+        }
+    }
+
+    private void publishOverflows() {
+        if (source instanceof CaptureClock) {
+            inputOverflows = ((CaptureClock) source).overflows();
         }
     }
 
