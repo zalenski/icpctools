@@ -44,6 +44,16 @@ Active. Play an explicit sweep or click, one speaker at a time, when making othe
 
 The window shows how good the measurements are: how many were accepted, the spread or standard deviation of the delay, how sharp the correlation peak is (the peak over the next peak), and the age of the last good value. Weak peaks are rejected. The latency property and the L/R slider are updated only once the estimate is stable enough.
 
+## Two microphones
+
+One mic close to each speaker, through one USB audio interface with two inputs, so both share one clock. Two separate USB mics would drift apart and need an aggregate device with drift correction, which adds its own uncertainty.
+
+Each mic mainly hears its own speaker, and the air path is near zero. Passive mode then gives both the per-speaker absolute delay and the L/R difference on plain music, with no test sounds.
+
+At start, measure each speaker, then set the L/R slider and the reported latency.
+
+Each Bluetooth speaker runs on its own clock and drifts relative to the Mac. Track each speaker's delay continuously and correct it slowly, per channel, by nudging that channel's delay or with a tiny resampling ratio, so the pair stays aligned over hours. Correct smoothly. No audible jumps.
+
 ## Build and install
 
 Ad hoc signing is enough on your own Apple Silicon Mac. `CODE_SIGN_IDENTITY="-"` needs no developer account. Developer ID and notarization are only for a build you hand to someone else. Install the plugin in `/Library/Audio/Plug-Ins/HAL`, then `sudo killall coreaudiod`.
