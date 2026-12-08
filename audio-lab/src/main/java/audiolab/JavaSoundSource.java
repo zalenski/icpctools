@@ -7,6 +7,7 @@ import javax.sound.sampled.TargetDataLine;
  * Captures a {@link TargetDataLine} into caller-owned float blocks.
  * Partial line reads are accumulated until a whole frame is available.
  * The byte buffer is allocated once. A null mixer name selects the platform default input.
+ * Each read asks only for the caller's block, so a larger line buffer adds no wait when reads are on time.
  * Just before each read, a full line buffer or a capture-position gap counts one overflow.
  */
 public final class JavaSoundSource implements AudioSource, CaptureClock, AutoCloseable {
@@ -35,6 +36,16 @@ public final class JavaSoundSource implements AudioSource, CaptureClock, AutoClo
             this.line = JavaSoundLines.openInput(format, encoding, bufferFrames, mixerName);
         } catch (LineUnavailableException ex) {
             throw new IllegalStateException("input line is not available", ex);
+        }
+        int actualBytes = this.line.getBufferSize();
+        int actualFrames = 0;
+        if (frameBytes > 0 && actualBytes > 0) {
+            actualFrames = actualBytes / frameBytes;
+        }
+        if (actualFrames == bufferFrames) {
+            System.err.println("capture buffer " + actualFrames + " frames");
+        } else {
+            System.err.println("capture buffer " + actualFrames + " frames, requested " + bufferFrames);
         }
     }
 
@@ -91,6 +102,7 @@ public final class JavaSoundSource implements AudioSource, CaptureClock, AutoClo
             consumed += filled / frameBytes;
         }
         overflowWatch.observe(available, bufferBytes, position, consumed, System.currentTimeMillis());
+        // The caller's block, not the whole line. Extra queued frames stay in the ring.
         int want = capacity * frameBytes;
         while (filled < want) {
             int count = line.read(bytes, filled, want - filled);

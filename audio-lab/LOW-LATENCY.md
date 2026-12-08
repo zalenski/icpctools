@@ -2,13 +2,13 @@
 
 Notes on where the delay is, and what to try next. The live now-playing sources and the shorter delay line are in place. The buffer measurement and the native I/O path are not. The numbers are design targets, not a measurement from one machine.
 
-The path today is capture, the LP chain, then one or two playback devices. At 48 kHz the capture line is 1024 frames, about 21 ms, and each playback line is 4096 frames, about 85 ms. The processing block is 256 frames, about 5 ms.
+The path today is capture, the LP chain, then one or two playback devices. At 48 kHz the capture line and each playback line are 4096 frames, about 85 ms. The processing block is 256 frames, about 5 ms. A capture read still takes one block, so the larger ring adds no wait when reads are on time.
 
 ## Where the time goes
 
 Most of the wait is on purpose.
 
-- **Capture buffer.** Java Sound's input line. About 21 ms at the current size. If that buffer is at least 95% full just before a read, or the capture position jumps more than 64 frames past what has been read, the window counts one overflow and prints the time, the frames lost, and the input fill. The count stays on that spell until the buffer drops below half and the position gap settles.
+- **Capture buffer.** Java Sound's input line. About 85 ms at the current size. A read still takes one processing block, so the extra room only absorbs a late read. If that buffer is at least 95% full just before a read, or the capture position jumps more than 64 frames past what has been read, the window counts one overflow and prints the time, the frames lost, and the input fill. The count stays on that spell until the buffer drops below half and the position gap settles.
 - **Delay line.** `DelayLine` is 0.2 s while now-playing is polled, and 0.05 s when `media-control` or the Swift helper is already running at startup. It exists so a track change can be silenced before those samples reach the speakers. With polling, this is the largest piece by far.
 - **Output buffer.** One line for the main device, and a second if Right channel is set. Each is about 85 ms. Drift correction aims at half of that, about 43 ms, so the resampler has room to work. Bluetooth already sits at 150–250 ms, so the extra line is there to ride out a late write. If the raw fill hits about 1 ms, or the line is empty, that output counts an underrun, logs it, and raises its fill target by 10 ms. The target stops one block short of the buffer. The window shows the count and the target next to the fill.
 - **BlackHole.** The driver has its own buffer. Audio MIDI Setup can change it. Reporting the delay after that driver back to a video player is sketched in [AV-SYNC.md](AV-SYNC.md).

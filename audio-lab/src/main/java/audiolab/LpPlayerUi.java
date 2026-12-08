@@ -36,13 +36,16 @@ import javax.swing.BorderFactory;
  * Run with {@code ./gradlew runPlayer} or {@code ant runPlayer} from {@code audio-lab}.
  */
 public final class LpPlayerUi {
-    /** Capture line. About 21 ms at 48 kHz. */
-    static final int BUFFER_FRAMES = 1024;
     /**
      * Playback line. About 85 ms at 48 kHz.
      * Bluetooth already adds its own delay, so the extra room is for underruns.
      */
     static final int OUTPUT_BUFFER_FRAMES = 4096;
+    /**
+     * Capture line, the same 4096 frames as playback. About 85 ms at 48 kHz.
+     * A read still takes one processing block, so the extra room only holds samples when a read is late.
+     */
+    static final int BUFFER_FRAMES = OUTPUT_BUFFER_FRAMES;
     static final int BLOCK_FRAMES = 256;
 
     private LpPlayerUi() {
