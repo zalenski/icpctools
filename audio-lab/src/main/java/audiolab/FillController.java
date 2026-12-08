@@ -15,7 +15,7 @@ public final class FillController {
     public static final double DEFAULT_SLEW_PPM_PER_SECOND = 200.0;
 
     private final double sampleRate;
-    private final double targetMillis;
+    private volatile double targetMillis;
     private final double kp;
     private final double ki;
     private final double slewPerSecond;
@@ -49,6 +49,24 @@ public final class FillController {
 
     public double targetMillis() {
         return targetMillis;
+    }
+
+    /**
+     * Audio thread. Moves the fill target up by {@code stepMillis}, and not past {@code maxMillis}.
+     * Does not allocate.
+     */
+    public void raiseTarget(double stepMillis, double maxMillis) {
+        if (!Double.isFinite(stepMillis) || stepMillis < 0.0) {
+            throw new IllegalArgumentException("stepMillis");
+        }
+        if (!Double.isFinite(maxMillis) || maxMillis < 0.0) {
+            throw new IllegalArgumentException("maxMillis");
+        }
+        double next = targetMillis + stepMillis;
+        if (next > maxMillis) {
+            next = maxMillis;
+        }
+        targetMillis = next;
     }
 
     /** When false, the applied ratio slews back to 0 ppm. */

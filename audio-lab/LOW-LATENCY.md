@@ -10,7 +10,7 @@ Most of the wait is on purpose.
 
 - **Capture buffer.** Java Sound's input line. About 21 ms at the current size.
 - **Delay line.** `DelayLine` is 0.2 s while now-playing is polled, and 0.05 s when `media-control` or the Swift helper is already running at startup. It exists so a track change can be silenced before those samples reach the speakers. With polling, this is the largest piece by far.
-- **Output buffer.** One line for the main device, and a second if Right channel is set. Each is about 85 ms. Drift correction aims at half of that, about 43 ms, so the resampler has room to work. Bluetooth already sits at 150–250 ms, so the extra line is there to ride out a late write.
+- **Output buffer.** One line for the main device, and a second if Right channel is set. Each is about 85 ms. Drift correction aims at half of that, about 43 ms, so the resampler has room to work. Bluetooth already sits at 150–250 ms, so the extra line is there to ride out a late write. If the raw fill hits about 1 ms, or the line is empty, that output counts an underrun, logs it, and raises its fill target by 10 ms. The target stops one block short of the buffer. The window shows the count and the target next to the fill.
 - **BlackHole.** The driver has its own buffer. Audio MIDI Setup can change it.
 - **After Java.** Bluetooth is often 150–250 ms. AirPlay is often 1–2 s. Those delays sit in the same stream as the needle drop and the side change, so they do not throw that sync off. They only move the whole mix later relative to the phone's screen. Sending that mix to a page on the phone, for headphones already paired there, is sketched in [WEB-RTC.md](WEB-RTC.md). It is meant to land well under AirPlay. Nothing there is built.
 

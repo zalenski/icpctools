@@ -1,5 +1,6 @@
 package audiolab;
 
+import java.io.PrintStream;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -41,9 +42,15 @@ public final class LpEngine implements Runnable {
     private long inputFrames;
     private volatile double mainDriftPpm = Double.NaN;
     private volatile double mainFillMillis = Double.NaN;
+    private volatile double mainTargetMillis = Double.NaN;
+    private volatile long mainUnderruns;
     private volatile double rightDriftPpm = Double.NaN;
     private volatile double rightFillMillis = Double.NaN;
+    private volatile double rightTargetMillis = Double.NaN;
+    private volatile long rightUnderruns;
     private volatile boolean rightClockActive;
+    private volatile OutputMeter mainMeter;
+    private volatile OutputMeter rightMeter;
 
     public LpEngine(
             AudioSource source,
@@ -157,6 +164,16 @@ public final class LpEngine implements Runnable {
         return mainFillMillis;
     }
 
+    /** Fill the drift correction is steering toward, in milliseconds. NaN before the line opens. */
+    public double mainTargetMillis() {
+        return mainTargetMillis;
+    }
+
+    /** Underruns counted on the main output since it was opened. */
+    public long mainUnderruns() {
+        return mainUnderruns;
+    }
+
     /** Same as {@link #mainDriftPpm()} for the right-channel device. NaN when that device is off. */
     public double rightDriftPpm() {
         return rightDriftPpm;
@@ -165,6 +182,31 @@ public final class LpEngine implements Runnable {
     /** Smoothed playback-buffer level for the right-channel device, in milliseconds. */
     public double rightFillMillis() {
         return rightFillMillis;
+    }
+
+    /** Fill target for the right-channel device, in milliseconds. NaN when that device is off. */
+    public double rightTargetMillis() {
+        return rightTargetMillis;
+    }
+
+    /** Underruns counted on the right-channel device since it was opened. */
+    public long rightUnderruns() {
+        return rightUnderruns;
+    }
+
+    /**
+     * Prints underrun lines stored since the last call.
+     * The window calls this off the audio thread.
+     */
+    public void drainUnderruns(PrintStream out) {
+        OutputMeter main = mainMeter;
+        OutputMeter right = rightMeter;
+        if (main != null) {
+            main.drainUnderruns(out);
+        }
+        if (right != null) {
+            right.drainUnderruns(out);
+        }
     }
 
     /** True while a second device is open and being measured. */
@@ -219,6 +261,7 @@ public final class LpEngine implements Runnable {
         AudioSink sink;
         try {
             sink = openOutput(current, currentRight);
+            remember(sink);
         } catch (RuntimeException ex) {
             failure = ex;
             status = message(ex);
@@ -256,13 +299,18 @@ public final class LpEngine implements Runnable {
                     if (next != null) {
                         closeQuietly(sink);
                         sink = next;
+                        remember(sink);
                         current = want;
                         currentRight = wantRight;
                         status = outputStatus(current, currentRight);
                         mainDriftPpm = Double.NaN;
                         mainFillMillis = Double.NaN;
+                        mainTargetMillis = Double.NaN;
+                        mainUnderruns = 0L;
                         rightDriftPpm = Double.NaN;
                         rightFillMillis = Double.NaN;
+                        rightTargetMillis = Double.NaN;
+                        rightUnderruns = 0L;
                         rightClockActive = false;
                     }
                 }
@@ -371,13 +419,19 @@ public final class LpEngine implements Runnable {
             SplitOutput split = (SplitOutput) sink;
             mainDriftPpm = split.leftDriftPpm();
             mainFillMillis = split.leftFillMillis();
+            mainTargetMillis = split.leftTargetMillis();
+            mainUnderruns = split.leftUnderruns();
             if (split.rightMeasured()) {
                 rightDriftPpm = split.rightDriftPpm();
                 rightFillMillis = split.rightFillMillis();
+                rightTargetMillis = split.rightTargetMillis();
+                rightUnderruns = split.rightUnderruns();
                 rightClockActive = true;
             } else {
                 rightDriftPpm = Double.NaN;
                 rightFillMillis = Double.NaN;
+                rightTargetMillis = Double.NaN;
+                rightUnderruns = 0L;
                 rightClockActive = false;
             }
             return;
@@ -386,30 +440,52 @@ public final class LpEngine implements Runnable {
             OutputMeter meter = (OutputMeter) sink;
             mainDriftPpm = meter.driftPpm();
             mainFillMillis = meter.fillMillis();
+            mainTargetMillis = meter.targetMillis();
+            mainUnderruns = meter.underruns();
         }
         rightDriftPpm = Double.NaN;
         rightFillMillis = Double.NaN;
+        rightTargetMillis = Double.NaN;
+        rightUnderruns = 0L;
         rightClockActive = false;
     }
 
-    private AudioSink measure(AudioSink sink) {
+    private void remember(AudioSink sink) {
+        if (sink instanceof SplitOutput) {
+            SplitOutput split = (SplitOutput) sink;
+            mainMeter = asMeter(split.left);
+            rightMeter = asMeter(split.right);
+            return;
+        }
+        mainMeter = asMeter(sink);
+        rightMeter = null;
+    }
+
+    private static OutputMeter asMeter(AudioSink sink) {
+        if (sink instanceof OutputMeter) {
+            return (OutputMeter) sink;
+        }
+        return null;
+    }
+
+    private AudioSink measure(AudioSink sink, String name) {
         if (sink instanceof PlaybackClock) {
-            return new OutputMeter(sink, (PlaybackClock) sink, blockFrames, driftGate);
+            return new OutputMeter(sink, (PlaybackClock) sink, blockFrames, driftGate, name);
         }
         return sink;
     }
 
     private AudioSink openOutput(String leftName, String rightName) {
         if (rightName == null || rightName.isEmpty()) {
-            return measure(sinks.open(leftName));
+            return measure(sinks.open(leftName), leftName);
         }
         if (ListenDemo.isBlackHole(rightName)) {
             throw new IllegalArgumentException("output must not be BlackHole");
         }
-        AudioSink left = measure(sinks.open(leftName));
+        AudioSink left = measure(sinks.open(leftName), leftName);
         AudioSink right;
         try {
-            right = measure(sinks.open(rightName));
+            right = measure(sinks.open(rightName), rightName);
         } catch (RuntimeException ex) {
             closeQuietly(left);
             throw ex;
@@ -520,6 +596,20 @@ public final class LpEngine implements Runnable {
             return Double.NaN;
         }
 
+        private double leftTargetMillis() {
+            if (left instanceof OutputMeter) {
+                return ((OutputMeter) left).targetMillis();
+            }
+            return Double.NaN;
+        }
+
+        private long leftUnderruns() {
+            if (left instanceof OutputMeter) {
+                return ((OutputMeter) left).underruns();
+            }
+            return 0L;
+        }
+
         private boolean rightMeasured() {
             return right instanceof OutputMeter;
         }
@@ -536,6 +626,20 @@ public final class LpEngine implements Runnable {
                 return ((OutputMeter) right).fillMillis();
             }
             return Double.NaN;
+        }
+
+        private double rightTargetMillis() {
+            if (right instanceof OutputMeter) {
+                return ((OutputMeter) right).targetMillis();
+            }
+            return Double.NaN;
+        }
+
+        private long rightUnderruns() {
+            if (right instanceof OutputMeter) {
+                return ((OutputMeter) right).underruns();
+            }
+            return 0L;
         }
 
         @Override

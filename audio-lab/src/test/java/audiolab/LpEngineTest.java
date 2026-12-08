@@ -519,6 +519,11 @@ public class LpEngineTest {
         }
 
         @Override
+        public boolean starved() {
+            return false;
+        }
+
+        @Override
         public void close() {
         }
     }

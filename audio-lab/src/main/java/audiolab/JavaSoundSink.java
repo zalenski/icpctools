@@ -49,6 +49,21 @@ public final class JavaSoundSink implements AudioSink, PlaybackClock, AutoClosea
         return bufferFrames;
     }
 
+    /**
+     * True when the line can accept a full buffer, so nothing is waiting to play.
+     */
+    @Override
+    public boolean starved() {
+        if (closed) {
+            return false;
+        }
+        int size = line.getBufferSize();
+        if (size <= 0) {
+            return false;
+        }
+        return line.available() >= size;
+    }
+
     @Override
     public long framesWritten() {
         return framesWritten;

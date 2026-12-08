@@ -10,17 +10,21 @@ public final class DriftText {
     public static String line(
             double mainPpm,
             double mainFillMillis,
+            double mainTargetMillis,
+            long mainUnderruns,
             boolean right,
             double rightPpm,
-            double rightFillMillis) {
-        String text = "Clock: " + side(mainPpm, mainFillMillis);
+            double rightFillMillis,
+            double rightTargetMillis,
+            long rightUnderruns) {
+        String text = "Clock: " + side(mainPpm, mainFillMillis, mainTargetMillis, mainUnderruns);
         if (right) {
-            text = text + "   right: " + side(rightPpm, rightFillMillis);
+            text = text + "   right: " + side(rightPpm, rightFillMillis, rightTargetMillis, rightUnderruns);
         }
         return text;
     }
 
-    static String side(double ppm, double fillMillis) {
+    static String side(double ppm, double fillMillis, double targetMillis, long underruns) {
         if (!Double.isFinite(ppm) && !Double.isFinite(fillMillis)) {
             return "measuring";
         }
@@ -28,14 +32,21 @@ public final class DriftText {
         if (Double.isFinite(fillMillis)) {
             fill = Long.toString(Math.round(fillMillis)) + " ms";
         }
+        String head;
         if (!Double.isFinite(ppm)) {
-            return "measuring, " + fill;
+            head = "measuring, " + fill;
+        } else {
+            long rounded = Math.round(ppm);
+            String number = Long.toString(rounded);
+            if (rounded > 0L) {
+                number = "+" + number;
+            }
+            head = number + " ppm, " + fill;
         }
-        long rounded = Math.round(ppm);
-        String number = Long.toString(rounded);
-        if (rounded > 0L) {
-            number = "+" + number;
+        String target = "—";
+        if (Double.isFinite(targetMillis)) {
+            target = Long.toString(Math.round(targetMillis)) + " ms";
         }
-        return number + " ppm, " + fill;
+        return head + ", target " + target + ", underruns " + underruns;
     }
 }

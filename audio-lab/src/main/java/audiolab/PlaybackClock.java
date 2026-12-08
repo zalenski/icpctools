@@ -16,4 +16,10 @@ public interface PlaybackClock {
 
     /** Line buffer size, in frames. */
     int bufferFrames();
+
+    /**
+     * True when the line has nothing queued.
+     * For a {@code SourceDataLine} that is {@code available()} covering the whole buffer.
+     */
+    boolean starved();
 }

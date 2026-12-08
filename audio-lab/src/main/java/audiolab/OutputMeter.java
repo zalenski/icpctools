@@ -14,6 +14,7 @@ final class OutputMeter implements AudioSink, AutoCloseable {
     private final ClockDrift drift;
     private final BufferFill fill;
     private final FillController controller;
+    private final UnderrunWatch underruns;
     private final DriftResampler resampler;
     private final float[] scratch;
     private final int scratchFrames;
@@ -23,7 +24,7 @@ final class OutputMeter implements AudioSink, AutoCloseable {
     private boolean noted;
     private boolean haveLast;
 
-    OutputMeter(AudioSink sink, PlaybackClock clock, int maxFrames, DriftGate gate) {
+    OutputMeter(AudioSink sink, PlaybackClock clock, int maxFrames, DriftGate gate, String name) {
         if (sink == null || clock == null || gate == null) {
             throw new IllegalArgumentException("sink");
         }
@@ -48,7 +49,13 @@ final class OutputMeter implements AudioSink, AutoCloseable {
         if (targetFrames < 1) {
             targetFrames = 1;
         }
-        this.controller = new FillController(sampleRate, targetFrames * 1000.0 / sampleRate);
+        double targetMillis = targetFrames * 1000.0 / sampleRate;
+        this.controller = new FillController(sampleRate, targetMillis);
+        double maxMillis = (buffer - maxFrames) * 1000.0 / sampleRate;
+        if (maxMillis < targetMillis) {
+            maxMillis = targetMillis;
+        }
+        this.underruns = new UnderrunWatch(controller, new UnderrunLog(name), maxMillis);
         this.resampler = new DriftResampler(format, maxFrames);
         this.scratchFrames = maxFrames + 8;
         this.scratch = new float[format.sampleCount(scratchFrames)];
@@ -78,6 +85,19 @@ final class OutputMeter implements AudioSink, AutoCloseable {
 
     double fillMillis() {
         return fill.millis();
+    }
+
+    double targetMillis() {
+        return controller.targetMillis();
+    }
+
+    long underruns() {
+        return underruns.count();
+    }
+
+    /** Off the audio thread. Prints underruns noted since the last drain. */
+    int drainUnderruns(java.io.PrintStream out) {
+        return underruns.log().drain(out);
     }
 
     @Override
@@ -113,6 +133,7 @@ final class OutputMeter implements AudioSink, AutoCloseable {
         if (noted) {
             drift.observe(pendingInput, played, nanos);
         }
+        underruns.observe(fill.rawMillis(), clock.starved(), System.currentTimeMillis());
     }
 
     @Override
