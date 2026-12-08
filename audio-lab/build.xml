@@ -62,6 +62,7 @@
 
     <target name="runPlayer" depends="compile" description="Run LpPlayerUi with optional -Dargs">
         <java classname="audiolab.LpPlayerUi" fork="true" failonerror="true">
+            <jvmarg value="--enable-native-access=ALL-UNNAMED"/>
             <classpath>
                 <pathelement location="${classes}"/>
                 <pathelement location="${jna.jar}"/>

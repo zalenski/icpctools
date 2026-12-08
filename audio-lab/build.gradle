@@ -12,6 +12,7 @@ tasks.register('runPlayer', JavaExec) {
     description = 'Open the LP player window. On macOS it switches system output to BlackHole and restores it on quit.'
     classpath = sourceSets.main.runtimeClasspath
     mainClass = 'audiolab.LpPlayerUi'
+    jvmArgs '--enable-native-access=ALL-UNNAMED'
 }
 
 group = 'audiolab'
