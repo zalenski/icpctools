@@ -236,7 +236,7 @@ public class LpEngineTest {
     }
 
     @Test
-    public void negativeDelayHoldsTheLeftSide() {
+    public void negativeDelayHoldsTheRightSide() {
         AudioFormat stereo = new AudioFormat(1_000, 2);
         AudioFormat side = new AudioFormat(1_000, 2);
         int frames = 30;
@@ -258,10 +258,10 @@ public class LpEngineTest {
                 0.0);
         LpEngine.applyRightDelay(sink, -20.0);
         sink.write(block, frames);
-        assertEquals(0f, left.sample(0), 0f);
-        assertEquals(1f, left.sample(20), 0f);
-        assertEquals(1f, right.sample(0), 0f);
-        assertEquals(0f, right.sample(20), 0f);
+        assertEquals(1f, left.sample(0), 0f);
+        assertEquals(0f, left.sample(20), 0f);
+        assertEquals(0f, right.sample(0), 0f);
+        assertEquals(1f, right.sample(20), 0f);
 
         CapturingSide laterLeft = new CapturingSide(side, frames);
         CapturingSide laterRight = new CapturingSide(side, frames);
@@ -278,9 +278,10 @@ public class LpEngineTest {
                 0.0);
         LpEngine.applyRightDelay(later, 20.0);
         later.write(block, frames);
-        assertEquals(1f, laterLeft.sample(0), 0f);
-        assertEquals(0f, laterRight.sample(0), 0f);
-        assertEquals(1f, laterRight.sample(20), 0f);
+        assertEquals(0f, laterLeft.sample(0), 0f);
+        assertEquals(1f, laterLeft.sample(20), 0f);
+        assertEquals(1f, laterRight.sample(0), 0f);
+        assertEquals(0f, laterRight.sample(20), 0f);
     }
 
     @Test
@@ -299,18 +300,18 @@ public class LpEngineTest {
         SplitSpeakerSink positive = split(stereo, positiveLeft, positiveRight, frames, budget);
         LpEngine.applyRightDelay(positive, 500.0);
         positive.write(block, frames);
-        assertEquals(1f, positiveLeft.sample(0), 0f);
-        assertEquals(0f, positiveRight.sample(499), 0f);
-        assertEquals(1f, positiveRight.sample(500), 0f);
+        assertEquals(0f, positiveLeft.sample(499), 0f);
+        assertEquals(1f, positiveLeft.sample(500), 0f);
+        assertEquals(1f, positiveRight.sample(0), 0f);
 
         CapturingSide negativeLeft = new CapturingSide(side, frames);
         CapturingSide negativeRight = new CapturingSide(side, frames);
         SplitSpeakerSink negative = split(stereo, negativeLeft, negativeRight, frames, budget);
         LpEngine.applyRightDelay(negative, -500.0);
         negative.write(block, frames);
-        assertEquals(0f, negativeLeft.sample(499), 0f);
-        assertEquals(1f, negativeLeft.sample(500), 0f);
-        assertEquals(1f, negativeRight.sample(0), 0f);
+        assertEquals(1f, negativeLeft.sample(0), 0f);
+        assertEquals(0f, negativeRight.sample(499), 0f);
+        assertEquals(1f, negativeRight.sample(500), 0f);
 
         CapturingSide zeroLeft = new CapturingSide(side, frames);
         CapturingSide zeroRight = new CapturingSide(side, frames);

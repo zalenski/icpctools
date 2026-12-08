@@ -819,14 +819,16 @@ public final class LpPlayerUi {
 
     /**
      * Readout for the L/R delay slider.
-     * Positive delays the right speaker, negative the left. Zero names neither side.
+     * Positive is the slider to the right and delays the left speaker.
+     * Negative is the slider to the left and delays the right speaker.
+     * Zero names neither side.
      */
     static String lrDelayText(int millis) {
         if (millis > 0) {
-            return "R +" + millis + " ms";
+            return "L +" + millis + " ms";
         }
         if (millis < 0) {
-            return "L +" + (-millis) + " ms";
+            return "R +" + (-millis) + " ms";
         }
         return "0 ms";
     }

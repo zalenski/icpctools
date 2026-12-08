@@ -137,7 +137,7 @@ public final class LpEngine implements Runnable {
 
     /**
      * Alignment between the two playback devices, in milliseconds.
-     * Positive delays the right side. Negative delays the left side instead.
+     * Positive delays the left side (slider to the right). Negative delays the right side (slider to the left).
      */
     public void setRightDelayMillis(double millis) {
         if (!Double.isFinite(millis) || millis < -MAX_RIGHT_DELAY_MILLIS || millis > MAX_RIGHT_DELAY_MILLIS) {
@@ -377,7 +377,8 @@ public final class LpEngine implements Runnable {
     }
 
     /**
-     * Positive {@code millis} delays the right side. Negative delays the left side.
+     * Positive {@code millis} delays the left side. Negative delays the right side.
+     * That matches the slider: dragging left moves the image left by holding the right speaker back.
      * The sink slews to the new offset, so the audio thread may call this every block.
      */
     static void applyRightDelay(SplitSpeakerSink sink, double millis) {
@@ -387,12 +388,12 @@ public final class LpEngine implements Runnable {
         if (!Double.isFinite(millis) || millis < -MAX_RIGHT_DELAY_MILLIS || millis > MAX_RIGHT_DELAY_MILLIS) {
             throw new IllegalArgumentException("delay");
         }
-        if (millis >= 0.0) {
-            sink.setDelayMillis(SplitSpeakerSink.Side.LEFT, 0.0);
-            sink.setDelayMillis(SplitSpeakerSink.Side.RIGHT, millis);
-        } else {
-            sink.setDelayMillis(SplitSpeakerSink.Side.LEFT, -millis);
+        if (millis > 0.0) {
+            sink.setDelayMillis(SplitSpeakerSink.Side.LEFT, millis);
             sink.setDelayMillis(SplitSpeakerSink.Side.RIGHT, 0.0);
+        } else {
+            sink.setDelayMillis(SplitSpeakerSink.Side.LEFT, 0.0);
+            sink.setDelayMillis(SplitSpeakerSink.Side.RIGHT, -millis);
         }
     }
 
