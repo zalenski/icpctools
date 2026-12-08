@@ -66,14 +66,13 @@ final class MacActivities {
         };
     }
 
-    private static Pointer pointer(Object value) {
+    static Pointer pointer(Object value) {
+        if (value == null) {
+            return null;
+        }
         if (!(value instanceof Pointer)) {
             return null;
         }
-        Pointer pointer = (Pointer) value;
-        if (Pointer.NULL.equals(pointer)) {
-            return null;
-        }
-        return pointer;
+        return (Pointer) value;
     }
 }

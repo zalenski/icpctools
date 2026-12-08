@@ -1,8 +1,12 @@
 package audiolab;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.sun.jna.Pointer;
 
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
@@ -62,6 +66,15 @@ public class AppNapTest {
         nap.end();
         nap.end();
         assertEquals(1, ends.get());
+    }
+
+    @Test
+    public void aNullJnaPointerIsNotDereferenced() {
+        assertNull(MacActivities.pointer(null));
+        assertNull(MacActivities.pointer(Pointer.NULL));
+        assertNull(MacActivities.pointer("text"));
+        Pointer live = new Pointer(1L);
+        assertSame(live, MacActivities.pointer(live));
     }
 
     @Test
