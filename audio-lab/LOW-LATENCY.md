@@ -38,6 +38,16 @@ The way to see how close a given Mac can run:
 
 That measurement is not in the window yet.
 
+## I/O buffers
+
+For when audio-lab is a pro tool with its own BlackHole fork. The fork itself, including its ring buffer and the latency and safety offset it reports, is in [AV-SYNC.md](AV-SYNC.md). This section is latency against glitches.
+
+On one run with realtime on, there were 2 capture gaps of exactly 512 frames in over 30 minutes. The capture ring was only about 16 ms full. The loss happened before Java: an I/O cycle that Core Audio, BlackHole, or the source never delivered.
+
+The knobs on our side are the I/O buffer frame size on the input device and the output device, set through JNA with `kAudioDevicePropertyBufferFrameSize`, and our Java line buffers. Each bigger buffer adds roughly its size in latency, but only while that buffer is actually filled. A larger ring that we read promptly costs little.
+
+The goal is a measured tradeoff, not a guess: latency versus glitches per full working day with perfect sound. Log gaps per hour together with the buffer settings and the timestamps. Run long sessions. Push both numbers toward zero. Two profiles: generous for Bluetooth and TV, minimal for live effects.
+
 ## Java Sound on macOS
 
 Java Sound adds a ring between the Java thread and the CoreAudio I/O thread. About 10–20 ms on each side is realistic and stable. About 5 ms starts to glitch.

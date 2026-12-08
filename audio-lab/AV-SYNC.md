@@ -20,7 +20,7 @@ A rebuild that only sets `kLatency_Frame_Size` to a fixed count is enough to see
 
 ## What to report
 
-Report the measured output delay plus the latency the playback device itself reports. The L/R slider makes the two speakers different, and each stream has one latency, so report the midpoint. That is the smallest error on both sides. Write a new value when the slider moves or a buffer size changes.
+Report the measured output delay plus the latency the playback device itself reports. The L/R slider makes the two speakers different, and each stream has one latency, so report the midpoint. That is the smallest error on both sides. Write a new value when the slider moves or a buffer size changes. The fork's reported latency must include its own buffering, so players stay in sync whatever buffer sizes are chosen. Those sizes, and the latency-versus-glitches tradeoff, are in [I/O buffers](LOW-LATENCY.md#io-buffers).
 
 Device latency in the current driver is 0, and the same constant is also the safety offset and the stream latency. The fork should publish the intended delay once. A client that adds all three would otherwise count a non-zero constant twice.
 
