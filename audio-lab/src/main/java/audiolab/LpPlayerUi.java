@@ -9,6 +9,7 @@ import java.awt.GraphicsEnvironment;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -429,11 +430,6 @@ public final class LpPlayerUi {
         delayText.setHorizontalAlignment(SwingConstants.RIGHT);
         delayText.setText(lrDelayText(0));
         JSlider delay = new JSlider(-delayLimit, delayLimit, 0);
-        delay.addChangeListener(event -> {
-            int millis = delay.getValue();
-            delayText.setText(lrDelayText(millis));
-            engine.setRightDelayMillis(millis);
-        });
         JPanel delayRow = new JPanel(new BorderLayout(12, 0));
         delayRow.setAlignmentX(Component.LEFT_ALIGNMENT);
         delayRow.add(new JLabel("L/R delay"), BorderLayout.WEST);
@@ -443,6 +439,36 @@ public final class LpPlayerUi {
         delayRow.setPreferredSize(new Dimension(720, rowHeight));
         delayRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, rowHeight));
         panel.add(delayRow);
+        int fineSteps = LpEngine.FINE_DELAY_STEPS;
+        JLabel fineText = new JLabel(lrFineText(-LpEngine.MAX_FINE_DELAY_MILLIS, -LpEngine.maxTotalDelayMillis()));
+        Dimension fineSize = fineText.getPreferredSize();
+        fineText.setPreferredSize(fineSize);
+        fineText.setMinimumSize(fineSize);
+        fineText.setHorizontalAlignment(SwingConstants.RIGHT);
+        JSlider fine = new JSlider(-fineSteps, fineSteps, 0);
+        Runnable publishDelay = () -> {
+            double fineMillis = LpEngine.fineMillis(fine.getValue());
+            double total = LpEngine.combinedRightDelayMillis(delay.getValue(), fineMillis);
+            delayText.setText(lrDelayText(delay.getValue()));
+            fineText.setText(lrFineText(fineMillis, total));
+            engine.setRightDelayMillis(total);
+        };
+        delay.addChangeListener(event -> {
+            publishDelay.run();
+        });
+        fine.addChangeListener(event -> {
+            publishDelay.run();
+        });
+        publishDelay.run();
+        JPanel fineRow = new JPanel(new BorderLayout(12, 0));
+        fineRow.setAlignmentX(Component.LEFT_ALIGNMENT);
+        fineRow.add(new JLabel("Fine delay"), BorderLayout.WEST);
+        fineRow.add(fine, BorderLayout.CENTER);
+        fineRow.add(fineText, BorderLayout.EAST);
+        int fineHeight = fineRow.getPreferredSize().height;
+        fineRow.setPreferredSize(new Dimension(720, fineHeight));
+        fineRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, fineHeight));
+        panel.add(fineRow);
 
         JLabel status = new JLabel(engine.status());
         status.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -896,6 +922,26 @@ public final class LpPlayerUi {
             return "R +" + (-millis) + " ms";
         }
         return "0 ms";
+    }
+
+    /**
+     * Fine slider plus the coarse-plus-fine total.
+     * Two decimal places is one 10 µs step. The side names match {@link #lrDelayText(int)}.
+     */
+    static String lrFineText(double fineMillis, double totalMillis) {
+        return lrDelayMillisText(fineMillis) + ", total " + lrDelayMillisText(totalMillis);
+    }
+
+    private static String lrDelayMillisText(double millis) {
+        double rounded = Math.round(millis * 100.0) / 100.0;
+        if (rounded == 0.0) {
+            return "0.00 ms";
+        }
+        String number = String.format(Locale.US, "%.2f", Double.valueOf(Math.abs(rounded)));
+        if (rounded > 0.0) {
+            return "L +" + number + " ms";
+        }
+        return "R +" + number + " ms";
     }
 
     private static String dbText(String name, int db) {

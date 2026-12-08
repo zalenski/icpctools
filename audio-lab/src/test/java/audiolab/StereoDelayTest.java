@@ -100,6 +100,63 @@ public class StereoDelayTest {
         }
     }
 
+    @Test
+    public void aTenMicrosecondStepMovesTheChannelByAFractionOfASample() {
+        int rate = 48_000;
+        int frames = 80;
+        int at = 70;
+        float[] one = ramp(frames);
+        float[] next = one.clone();
+        StereoDelay first = new StereoDelay(rate, LpEngine.delayBudget(rate), 0.0);
+        StereoDelay second = new StereoDelay(rate, LpEngine.delayBudget(rate), 0.0);
+        double base = LpEngine.fineMillis(100);
+        double stepped = LpEngine.fineMillis(101);
+        first.apply(one, frames, base);
+        second.apply(next, frames, stepped);
+        double baseSamples = base * rate / 1000.0;
+        double stepSamples = stepped * rate / 1000.0;
+        assertEquals(48.0, baseSamples, 0.0);
+        assertEquals(0.48, stepSamples - baseSamples, 1e-12);
+        assertEquals(at - baseSamples, one[at * 2], 1e-4);
+        assertEquals(at - stepSamples, next[at * 2], 1e-4);
+        assertEquals(0.48f, one[at * 2] - next[at * 2], 1e-4f);
+        assertEquals(-0.7f, one[at * 2 + 1], 0f);
+        assertEquals(-0.7f, next[at * 2 + 1], 0f);
+    }
+
+    @Test
+    public void theCombinedDelayKeepsTheSignOfTheSum() {
+        int frames = 40;
+        int at = 30;
+        float[] leftLate = new float[frames * 2];
+        float[] rightLate = new float[frames * 2];
+        for (int i = 0; i < frames; i++) {
+            leftLate[i * 2] = i;
+            leftLate[i * 2 + 1] = i + 100;
+            rightLate[i * 2] = i;
+            rightLate[i * 2 + 1] = i + 100;
+        }
+        double leftSum = LpEngine.combinedRightDelayMillis(20.0, LpEngine.fineMillis(-50));
+        double rightSum = LpEngine.combinedRightDelayMillis(-20.0, LpEngine.fineMillis(40));
+        assertEquals(19.5, leftSum, 0.0);
+        assertEquals(-20.0 + LpEngine.fineMillis(40), rightSum, 0.0);
+        delay(0.0).apply(leftLate, frames, leftSum);
+        delay(0.0).apply(rightLate, frames, rightSum);
+        assertEquals(at - leftSum, leftLate[at * 2], 1e-3);
+        assertEquals(at + 100, leftLate[at * 2 + 1], 0f);
+        assertEquals((float) at, rightLate[at * 2], 0f);
+        assertEquals(at + 100 + rightSum, rightLate[at * 2 + 1], 1e-3);
+    }
+
+    private static float[] ramp(int frames) {
+        float[] block = new float[frames * 2];
+        for (int i = 0; i < frames; i++) {
+            block[i * 2] = i;
+            block[i * 2 + 1] = -0.7f;
+        }
+        return block;
+    }
+
     private static StereoDelay delay(double smoothingSeconds) {
         return new StereoDelay(1_000, LpEngine.delayBudget(1_000), smoothingSeconds);
     }

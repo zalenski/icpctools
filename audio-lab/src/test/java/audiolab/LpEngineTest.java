@@ -450,7 +450,7 @@ public class LpEngineTest {
             engine.setRightOutput("BlackHole 2ch");
         });
         assertThrows(IllegalArgumentException.class, () -> {
-            engine.setRightDelayMillis(LpEngine.MAX_RIGHT_DELAY_MILLIS + 1.0);
+            engine.setRightDelayMillis(LpEngine.maxTotalDelayMillis() + LpEngine.fineStepMillis());
         });
         assertThrows(IllegalArgumentException.class, () -> {
             engine.setRightDelayMillis(Double.NaN);
@@ -458,6 +458,8 @@ public class LpEngineTest {
         engine.setRightOutput(null);
         engine.setRightDelayMillis(LpEngine.MAX_RIGHT_DELAY_MILLIS);
         engine.setRightDelayMillis(-LpEngine.MAX_RIGHT_DELAY_MILLIS);
+        engine.setRightDelayMillis(LpEngine.maxTotalDelayMillis());
+        engine.setRightDelayMillis(-LpEngine.maxTotalDelayMillis());
         assertEquals(null, engine.rightOutput());
     }
 

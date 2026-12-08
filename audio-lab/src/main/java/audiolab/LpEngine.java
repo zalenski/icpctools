@@ -22,8 +22,12 @@ public final class LpEngine implements Runnable {
     private final AudioSource source;
     private final Processor chain;
     private final SinkFactory sinks;
-    /** Largest speaker alignment, either side, in milliseconds. */
+    /** Largest coarse alignment, either side, in milliseconds. */
     public static final double MAX_RIGHT_DELAY_MILLIS = 500.0;
+    /** Extra range on the fine slider, either side, in milliseconds. */
+    public static final double MAX_FINE_DELAY_MILLIS = 3.0;
+    /** Fine slider ticks. 300 steps is ±3 ms at 10 µs. */
+    public static final int FINE_DELAY_STEPS = 300;
 
     private final AtomicReference<String> outputName;
     private final AtomicReference<String> rightName = new AtomicReference<>();
@@ -164,12 +168,42 @@ public final class LpEngine implements Runnable {
      * Positive delays the left side (slider to the right). Negative delays the right side (slider to the left).
      * Two devices use the per-device delay. One stereo device delays that device's channels the same way.
      * A mono output ignores this.
+     * The value may include the fine slider, so the limit is {@link #MAX_RIGHT_DELAY_MILLIS}
+     * plus {@link #MAX_FINE_DELAY_MILLIS}.
      */
     public void setRightDelayMillis(double millis) {
-        if (!Double.isFinite(millis) || millis < -MAX_RIGHT_DELAY_MILLIS || millis > MAX_RIGHT_DELAY_MILLIS) {
+        if (!Double.isFinite(millis) || millis < -maxTotalDelayMillis() || millis > maxTotalDelayMillis()) {
             throw new IllegalArgumentException("delay");
         }
         rightDelayMillis = millis;
+    }
+
+    /** Coarse slider plus fine slider. The sum may pass ±{@link #MAX_RIGHT_DELAY_MILLIS}. */
+    public static double combinedRightDelayMillis(double coarseMillis, double fineMillis) {
+        if (!Double.isFinite(coarseMillis) || coarseMillis < -MAX_RIGHT_DELAY_MILLIS || coarseMillis > MAX_RIGHT_DELAY_MILLIS) {
+            throw new IllegalArgumentException("coarse");
+        }
+        if (!Double.isFinite(fineMillis) || fineMillis < -MAX_FINE_DELAY_MILLIS || fineMillis > MAX_FINE_DELAY_MILLIS) {
+            throw new IllegalArgumentException("fine");
+        }
+        return coarseMillis + fineMillis;
+    }
+
+    /** One fine-slider step, in milliseconds. Ten microseconds. */
+    public static double fineStepMillis() {
+        return MAX_FINE_DELAY_MILLIS / FINE_DELAY_STEPS;
+    }
+
+    /** Milliseconds for a fine-slider tick. Zero is the centre. */
+    public static double fineMillis(int steps) {
+        if (steps < -FINE_DELAY_STEPS || steps > FINE_DELAY_STEPS) {
+            throw new IllegalArgumentException("steps");
+        }
+        return steps * 10.0 / 1000.0;
+    }
+
+    static double maxTotalDelayMillis() {
+        return MAX_RIGHT_DELAY_MILLIS + MAX_FINE_DELAY_MILLIS;
     }
 
     public String output() {
@@ -442,7 +476,7 @@ public final class LpEngine implements Runnable {
         if (sink == null) {
             throw new IllegalArgumentException("sink");
         }
-        if (!Double.isFinite(millis) || millis < -MAX_RIGHT_DELAY_MILLIS || millis > MAX_RIGHT_DELAY_MILLIS) {
+        if (!Double.isFinite(millis) || millis < -maxTotalDelayMillis() || millis > maxTotalDelayMillis()) {
             throw new IllegalArgumentException("delay");
         }
         SpeakerOffset.assign(sink, millis);
@@ -573,7 +607,7 @@ public final class LpEngine implements Runnable {
     }
 
     static int delayBudget(int sampleRate) {
-        double samples = sampleRate * MAX_RIGHT_DELAY_MILLIS / 1000.0;
+        double samples = sampleRate * maxTotalDelayMillis() / 1000.0;
         int budget = (int) Math.ceil(samples) + 1;
         if (budget < 1 || budget > SplitSpeakerSink.MAX_DELAY_SAMPLES) {
             throw new IllegalArgumentException("delay");
