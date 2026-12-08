@@ -22,8 +22,8 @@ public final class LpEngine implements Runnable {
     private final AudioSource source;
     private final Processor chain;
     private final SinkFactory sinks;
-    /** Largest right-channel alignment, in either direction. */
-    public static final double MAX_RIGHT_DELAY_MILLIS = 300.0;
+    /** Largest speaker alignment, either side, in milliseconds. */
+    public static final double MAX_RIGHT_DELAY_MILLIS = 500.0;
 
     private final AtomicReference<String> outputName;
     private final AtomicReference<String> rightName = new AtomicReference<>();

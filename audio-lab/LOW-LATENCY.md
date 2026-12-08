@@ -24,7 +24,7 @@ Left against right is a different problem from "is the music late."
 
 Picture against sound is much looser. ITU-R BT.1359 puts the threshold of detectability near 45 ms of audio early and 125 ms of audio late. People still accept audio that is late by roughly 100–125 ms. A chain of 30–50 ms is fine even with video. For music alone, tens of milliseconds is essentially unnoticeable.
 
-The Right delay slider is for the first case. The delay line is for the second. At 0.05 s it sits where a listener does not hear it as a delay. At 0.2 s it is still the piece that stands out.
+The L/R delay slider is for the first case. The delay line is for the second. At 0.05 s it sits where a listener does not hear it as a delay. At 0.2 s it is still the piece that stands out.
 
 ## Margin, once drift is corrected
 

@@ -284,6 +284,63 @@ public class LpEngineTest {
     }
 
     @Test
+    public void fiveHundredMillisecondsDelaysOnlyTheNamedSide() {
+        assertEquals(500.0, LpEngine.MAX_RIGHT_DELAY_MILLIS, 0.0);
+        AudioFormat stereo = new AudioFormat(1_000, 2);
+        AudioFormat side = new AudioFormat(1_000, 2);
+        int frames = 510;
+        float[] block = new float[frames * 2];
+        block[0] = 1f;
+        block[1] = 1f;
+        int budget = LpEngine.delayBudget(stereo.sampleRate());
+
+        CapturingSide positiveLeft = new CapturingSide(side, frames);
+        CapturingSide positiveRight = new CapturingSide(side, frames);
+        SplitSpeakerSink positive = split(stereo, positiveLeft, positiveRight, frames, budget);
+        LpEngine.applyRightDelay(positive, 500.0);
+        positive.write(block, frames);
+        assertEquals(1f, positiveLeft.sample(0), 0f);
+        assertEquals(0f, positiveRight.sample(499), 0f);
+        assertEquals(1f, positiveRight.sample(500), 0f);
+
+        CapturingSide negativeLeft = new CapturingSide(side, frames);
+        CapturingSide negativeRight = new CapturingSide(side, frames);
+        SplitSpeakerSink negative = split(stereo, negativeLeft, negativeRight, frames, budget);
+        LpEngine.applyRightDelay(negative, -500.0);
+        negative.write(block, frames);
+        assertEquals(0f, negativeLeft.sample(499), 0f);
+        assertEquals(1f, negativeLeft.sample(500), 0f);
+        assertEquals(1f, negativeRight.sample(0), 0f);
+
+        CapturingSide zeroLeft = new CapturingSide(side, frames);
+        CapturingSide zeroRight = new CapturingSide(side, frames);
+        SplitSpeakerSink zero = split(stereo, zeroLeft, zeroRight, frames, budget);
+        LpEngine.applyRightDelay(zero, 0.0);
+        zero.write(block, frames);
+        assertEquals(1f, zeroLeft.sample(0), 0f);
+        assertEquals(1f, zeroRight.sample(0), 0f);
+    }
+
+    private static SplitSpeakerSink split(
+            AudioFormat stereo,
+            CapturingSide left,
+            CapturingSide right,
+            int frames,
+            int budget) {
+        return new SplitSpeakerSink(
+                stereo,
+                left,
+                right,
+                SplitSpeakerSink.ChannelMode.DUPLICATE,
+                SplitSpeakerSink.ChannelMode.DUPLICATE,
+                0,
+                0,
+                budget,
+                frames,
+                0.0);
+    }
+
+    @Test
     public void blackHoleAndAnExtremeDelayAreRejected() {
         AudioFormat format = AudioFormat.DEFAULT;
         LpEngine engine = new LpEngine(
@@ -303,6 +360,7 @@ public class LpEngineTest {
             engine.setRightDelayMillis(Double.NaN);
         });
         engine.setRightOutput(null);
+        engine.setRightDelayMillis(LpEngine.MAX_RIGHT_DELAY_MILLIS);
         engine.setRightDelayMillis(-LpEngine.MAX_RIGHT_DELAY_MILLIS);
         assertEquals(null, engine.rightOutput());
     }

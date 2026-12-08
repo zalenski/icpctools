@@ -24,6 +24,7 @@ import javax.swing.JPanel;
 import javax.swing.JSlider;
 import javax.swing.JSpinner;
 import javax.swing.SpinnerNumberModel;
+import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.BorderFactory;
 
@@ -390,21 +391,28 @@ public final class LpPlayerUi {
         rightOutput.setSelectedIndex(0);
         rightOutput.setAlignmentX(Component.LEFT_ALIGNMENT);
         panel.add(rightOutput);
-        JLabel rightDelayText = new JLabel(rightDelayText(0));
         int delayLimit = (int) LpEngine.MAX_RIGHT_DELAY_MILLIS;
-        JSlider rightDelay = new JSlider(-delayLimit, delayLimit, 0);
-        rightDelay.setPreferredSize(new Dimension(180, rightDelay.getPreferredSize().height));
-        rightDelay.addChangeListener(event -> {
-            int millis = rightDelay.getValue();
-            rightDelayText.setText(rightDelayText(millis));
+        JLabel delayText = new JLabel(lrDelayText(-delayLimit));
+        Dimension labelSize = delayText.getPreferredSize();
+        delayText.setPreferredSize(labelSize);
+        delayText.setMinimumSize(labelSize);
+        delayText.setHorizontalAlignment(SwingConstants.RIGHT);
+        delayText.setText(lrDelayText(0));
+        JSlider delay = new JSlider(-delayLimit, delayLimit, 0);
+        delay.addChangeListener(event -> {
+            int millis = delay.getValue();
+            delayText.setText(lrDelayText(millis));
             engine.setRightDelayMillis(millis);
         });
-        JPanel rightDelayRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
-        rightDelayRow.setAlignmentX(Component.LEFT_ALIGNMENT);
-        rightDelayRow.add(new JLabel("Right delay"));
-        rightDelayRow.add(rightDelay);
-        rightDelayRow.add(rightDelayText);
-        panel.add(rightDelayRow);
+        JPanel delayRow = new JPanel(new BorderLayout(12, 0));
+        delayRow.setAlignmentX(Component.LEFT_ALIGNMENT);
+        delayRow.add(new JLabel("L/R delay"), BorderLayout.WEST);
+        delayRow.add(delay, BorderLayout.CENTER);
+        delayRow.add(delayText, BorderLayout.EAST);
+        int rowHeight = delayRow.getPreferredSize().height;
+        delayRow.setPreferredSize(new Dimension(720, rowHeight));
+        delayRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, rowHeight));
+        panel.add(delayRow);
 
         JLabel status = new JLabel(engine.status());
         status.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -811,11 +819,18 @@ public final class LpPlayerUi {
         return row;
     }
 
-    private static String rightDelayText(int millis) {
+    /**
+     * Readout for the L/R delay slider.
+     * Positive delays the right speaker, negative the left. Zero names neither side.
+     */
+    static String lrDelayText(int millis) {
         if (millis > 0) {
-            return "+" + millis + " ms";
+            return "R +" + millis + " ms";
         }
-        return millis + " ms";
+        if (millis < 0) {
+            return "L +" + (-millis) + " ms";
+        }
+        return "0 ms";
     }
 
     private static String dbText(String name, int db) {
