@@ -60,6 +60,17 @@ public final class CaptureOverflow {
     }
 
     /**
+     * Drops the position baseline and any open spell.
+     * Counts already stored stay. The next {@link #observe} is a first reading.
+     */
+    public void reset() {
+        primed = false;
+        fullHot = false;
+        gapHot = false;
+        accounted = 0L;
+    }
+
+    /**
      * Audio thread, just before reading the line.
      * {@code framesRead} includes frames already pulled into the caller's accumulator.
      *

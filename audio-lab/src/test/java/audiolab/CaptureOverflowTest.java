@@ -172,6 +172,23 @@ public class CaptureOverflowTest {
     }
 
     @Test
+    public void aResetDropsThePositionBaseline() {
+        CaptureOverflow watch = watch();
+        int available = 800;
+        long read = 1_000L;
+        watch.observe(available, BUFFER_BYTES, read + queued(available), read, 1_000L);
+        long lost = 300L;
+        watch.observe(available, BUFFER_BYTES, read + queued(available) + lost, read, 2_000L);
+        assertEquals(1L, watch.gapCount());
+        watch.reset();
+        assertEquals(0L, watch.observe(available, BUFFER_BYTES, 80_000L, read, 3_000L));
+        assertEquals(1L, watch.gapCount());
+        assertEquals(0L, watch.fullCount());
+        assertEquals(0L, watch.observe(available, BUFFER_BYTES, 80_000L, read, 3_100L));
+        assertEquals(1L, watch.gapCount());
+    }
+
+    @Test
     public void rejectsBadArguments() {
         OverflowLog log = new OverflowLog();
         assertThrows(IllegalArgumentException.class, () -> {

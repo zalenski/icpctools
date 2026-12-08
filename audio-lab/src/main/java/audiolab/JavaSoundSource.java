@@ -8,8 +8,9 @@ import javax.sound.sampled.TargetDataLine;
  * Partial line reads are accumulated until a whole frame is available.
  * The byte buffer is allocated once. A null mixer name selects the platform default input.
  * Each read asks only for the caller's block, so a larger line buffer adds no wait when reads are on time.
- * Just before each read, a full line buffer with no position gap counts a capture full,
- * and a capture-position gap counts a capture gap.
+ * The first read flushes the line, then starts it, and only then checks for a capture full
+ * or a capture gap. Audio that arrived while the line was open is dropped, and the
+ * position baseline is taken after that flush.
  */
 public final class JavaSoundSource implements AudioSource, CaptureClock, AutoCloseable {
     private final AudioFormat format;
@@ -22,10 +23,18 @@ public final class JavaSoundSource implements AudioSource, CaptureClock, AutoClo
     private int filled;
     private volatile long framesRead;
     private boolean closed;
+    private boolean captureStarted;
 
     public JavaSoundSource(AudioFormat format, PcmEncoding encoding, int bufferFrames, String mixerName) {
+        this(format, encoding, bufferFrames, open(format, encoding, bufferFrames, mixerName));
+    }
+
+    private JavaSoundSource(AudioFormat format, PcmEncoding encoding, int bufferFrames, TargetDataLine line) {
         if (format == null || encoding == null) {
             throw new IllegalArgumentException("format and encoding are required");
+        }
+        if (line == null) {
+            throw new IllegalArgumentException("line");
         }
         this.format = format;
         this.encoding = encoding;
@@ -33,12 +42,8 @@ public final class JavaSoundSource implements AudioSource, CaptureClock, AutoClo
         this.frameBytes = encoding.bytesPerFrame(format.channels());
         this.bytes = new byte[JavaSoundFormats.bufferBytes(format, encoding, bufferFrames)];
         this.overflowWatch = new CaptureOverflow(new OverflowLog(), format.sampleRate(), frameBytes);
-        try {
-            this.line = JavaSoundLines.openInput(format, encoding, bufferFrames, mixerName);
-        } catch (LineUnavailableException ex) {
-            throw new IllegalStateException("input line is not available", ex);
-        }
-        int actualBytes = this.line.getBufferSize();
+        this.line = line;
+        int actualBytes = line.getBufferSize();
         int actualFrames = 0;
         if (frameBytes > 0 && actualBytes > 0) {
             actualFrames = actualBytes / frameBytes;
@@ -47,6 +52,22 @@ public final class JavaSoundSource implements AudioSource, CaptureClock, AutoClo
             System.err.println("capture buffer " + actualFrames + " frames");
         } else {
             System.err.println("capture buffer " + actualFrames + " frames, requested " + bufferFrames);
+        }
+    }
+
+    /** Test hook. The line is already open. The first {@link #read} flushes and starts it. */
+    static JavaSoundSource testing(AudioFormat format, PcmEncoding encoding, int bufferFrames, TargetDataLine line) {
+        return new JavaSoundSource(format, encoding, bufferFrames, line);
+    }
+
+    private static TargetDataLine open(AudioFormat format, PcmEncoding encoding, int bufferFrames, String mixerName) {
+        if (format == null || encoding == null) {
+            throw new IllegalArgumentException("format and encoding are required");
+        }
+        try {
+            return JavaSoundLines.openInput(format, encoding, bufferFrames, mixerName);
+        } catch (LineUnavailableException ex) {
+            throw new IllegalStateException("input line is not available", ex);
         }
     }
 
@@ -95,6 +116,7 @@ public final class JavaSoundSource implements AudioSource, CaptureClock, AutoClo
         if (capacity > bufferFrames) {
             throw new IllegalArgumentException("buffer exceeds the line block size");
         }
+        beginCapture();
         int available = 0;
         int bufferBytes = 0;
         long position = 0L;
@@ -130,6 +152,25 @@ public final class JavaSoundSource implements AudioSource, CaptureClock, AutoClo
         filled = leftover;
         framesRead += frames;
         return frames;
+    }
+
+    /**
+     * Drops audio captured before the read loop, then starts the line.
+     * Overflow checks run only after this, against the emptied buffer.
+     */
+    private void beginCapture() {
+        if (captureStarted) {
+            return;
+        }
+        if (line.isOpen()) {
+            if (line.isRunning()) {
+                line.stop();
+            }
+            line.flush();
+            line.start();
+        }
+        overflowWatch.reset();
+        captureStarted = true;
     }
 
     @Override

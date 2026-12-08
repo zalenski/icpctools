@@ -57,8 +57,8 @@ final class JavaSoundLines {
             line = AudioSystem.getTargetDataLine(lineFormat, mixer);
         }
         try {
+            // Stay stopped. The source flushes and starts on the first read.
             line.open(lineFormat, bufferBytes);
-            line.start();
         } catch (RuntimeException | LineUnavailableException ex) {
             if (line.isOpen()) {
                 line.close();
