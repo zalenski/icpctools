@@ -49,6 +49,34 @@ public class LpEngageTest {
     }
 
     @Test
+    public void checkboxFadesAndTheNeedleSwitchDoesNot() {
+        AudioFormat format = new AudioFormat(8_000, 1);
+        LpEngage lp = new LpEngage(format, (buffer, frames) -> {
+            for (int i = 0; i < frames; i++) {
+                buffer[i] = 1f;
+            }
+        }, 64);
+        float[] block = new float[64];
+        lp.fadeWanted(true);
+        lp.process(block, 64);
+        int fade = (int) Math.round(format.sampleRate() * LpEngage.FADE_SECONDS);
+        assertEquals(0f, block[0], 0f);
+        assertTrue(block[fade / 2] > 0.2f);
+        assertTrue(block[fade / 2] < 0.8f);
+        assertEquals(1f, block[fade - 1], 0f);
+        assertEquals(1f, block[fade], 0f);
+        assertTrue(lp.engaged());
+        for (int i = 0; i < block.length; i++) {
+            block[i] = 0.25f;
+        }
+        lp.setWanted(false);
+        lp.process(block, 64);
+        assertEquals(0.25f, block[0], 0f);
+        assertEquals(0.25f, block[fade / 2], 0f);
+        assertFalse(lp.engaged());
+    }
+
+    @Test
     public void theDryPathMatchesTheChainDelay() {
         AudioFormat format = new AudioFormat(8_000, 1);
         int latency = 5;

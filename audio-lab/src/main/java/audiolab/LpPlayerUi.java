@@ -304,7 +304,7 @@ public final class LpPlayerUi {
             if (lpFromAudio.get()) {
                 return;
             }
-            effects.lp.setWanted(lp.isSelected());
+            effects.lp.fadeWanted(lp.isSelected());
             lpFromAudio.set(true);
             lp.setSelected(effects.lp.engaged());
             lpFromAudio.set(false);
@@ -882,7 +882,7 @@ public final class LpPlayerUi {
         return box;
     }
 
-    private static Effects effects(AudioFormat format, double delaySeconds) {
+    static Effects effects(AudioFormat format, double delaySeconds) {
         VinylFrequencyResponse eq = new VinylFrequencyResponse(format);
         VinylMonoBass bass = new VinylMonoBass(format);
         VinylSaturation saturation = new VinylSaturation(format);
@@ -1002,7 +1002,7 @@ public final class LpPlayerUi {
         void setEnabled(boolean enabled);
     }
 
-    private static final class Effects {
+    static final class Effects {
         final VinylFrequencyResponse eq;
         final VinylMonoBass bass;
         final VinylSaturation sat;

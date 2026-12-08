@@ -1,25 +1,33 @@
 package audiolab;
 
 /**
- * Turns the vinyl chain on or off in one step.
- * The chain runs on every block, so its delay stays warm. While it is off, the
- * output is the same input delayed by {@code latencyFrames}, which is that chain's
- * fixed latency. The two paths then line up, and a switch does not repeat or skip.
- * {@link #process} does not allocate. {@link #setWanted(boolean)} is safe while audio runs.
+ * Turns the vinyl chain on or off.
+ * {@link #setWanted(boolean)} switches on the next block, with no fade.
+ * {@link #fadeWanted(boolean)} is the checkbox: a few milliseconds of crossfade
+ * between the chain and the same input delayed by {@code latencyFrames}.
+ * The chain runs on every block, so its delay stays warm. The two paths line up,
+ * and a switch does not repeat or skip.
+ * {@link #process} does not allocate. Both setters are safe while audio runs.
  */
 public final class LpEngage implements Processor {
+    /** Checkbox crossfade. Short enough that it does not slur the music. */
+    public static final double FADE_SECONDS = 0.004;
+
     private final AudioFormat format;
     private final Processor chain;
     private final int maxFrames;
     private final int latencyFrames;
+    private final int fadeFrames;
     private final float[] aligned;
     private final float[] line;
     private volatile boolean wanted;
+    private volatile boolean soften;
     private volatile boolean engaged;
     private volatile Runnable onEngaged;
     private boolean applied;
     private int write;
     private int filled;
+    private int fadeAt = -1;
 
     public LpEngage(AudioFormat format, Processor chain, int maxFrames) {
         this(format, chain, maxFrames, 0);
@@ -43,6 +51,11 @@ public final class LpEngage implements Processor {
         this.chain = chain;
         this.maxFrames = maxFrames;
         this.latencyFrames = latencyFrames;
+        int fade = (int) Math.round(format.sampleRate() * FADE_SECONDS);
+        if (fade < 2) {
+            fade = 2;
+        }
+        this.fadeFrames = fade;
         this.aligned = new float[format.sampleCount(maxFrames)];
         if (latencyFrames == 0) {
             this.line = new float[0];
@@ -55,8 +68,18 @@ public final class LpEngage implements Processor {
         return latencyFrames;
     }
 
-    /** {@code true} asks for the vinyl chain on the next block. */
+    /** {@code true} asks for the vinyl chain on the next block, with no fade. */
     public void setWanted(boolean wanted) {
+        soften = false;
+        this.wanted = wanted;
+    }
+
+    /**
+     * Asks for the vinyl chain on the next block and crossfades over {@link #FADE_SECONDS}.
+     * The window checkbox uses this. Needle drop and lift use {@link #setWanted(boolean)}.
+     */
+    public void fadeWanted(boolean wanted) {
+        soften = true;
         this.wanted = wanted;
     }
 
@@ -95,10 +118,58 @@ public final class LpEngage implements Processor {
         }
         align(buffer, frames);
         chain.process(buffer, frames);
-        if (!wanted) {
-            System.arraycopy(aligned, 0, buffer, 0, samples);
+        boolean next = wanted;
+        boolean soft = soften;
+        if (!soft) {
+            fadeAt = -1;
+            if (!next) {
+                System.arraycopy(aligned, 0, buffer, 0, samples);
+            }
+            setEngaged(next);
+            return;
         }
-        setEngaged(wanted);
+        if (next == applied && fadeAt < 0) {
+            if (!next) {
+                System.arraycopy(aligned, 0, buffer, 0, samples);
+            }
+            return;
+        }
+        if (fadeAt < 0) {
+            fadeAt = 0;
+        }
+        int index = 0;
+        for (int frame = 0; frame < frames; frame++) {
+            float wet;
+            if (fadeAt < 0) {
+                if (next) {
+                    wet = 1f;
+                } else {
+                    wet = 0f;
+                }
+            } else {
+                float phase = fadeAt / (float) (fadeFrames - 1);
+                if (phase > 1f) {
+                    phase = 1f;
+                }
+                if (next) {
+                    wet = phase;
+                } else {
+                    wet = 1f - phase;
+                }
+                fadeAt++;
+                if (fadeAt >= fadeFrames) {
+                    fadeAt = -1;
+                }
+            }
+            float dry = 1f - wet;
+            for (int channel = 0; channel < channels; channel++) {
+                buffer[index] = (aligned[index] * dry) + (buffer[index] * wet);
+                index++;
+            }
+        }
+        if (fadeAt < 0) {
+            setEngaged(next);
+        }
     }
 
     /**

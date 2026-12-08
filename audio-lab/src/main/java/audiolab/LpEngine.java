@@ -345,20 +345,22 @@ public final class LpEngine implements Runnable {
                         block[i] = 0f;
                     }
                 }
-                float needleLevel = (float) needleGain.skip(frames);
+                needleGain.skip(frames);
+                chain.process(block, frames);
+                // After the chain: the delay and the LP filters must not bury the drop.
                 if (needleAt >= 0) {
                     int channels = format.channels();
                     int start = needleAt;
                     needleAt = NeedleDrop.mix(block, frames, channels, needle, start);
                     int copied = copiedFrames(start, needleAt, frames, needle.length / channels);
                     if (copied > 0) {
+                        float needleLevel = (float) needleGain.target();
                         int count = copied * channels;
                         for (int i = 0; i < count; i++) {
                             block[i] = block[i] * needleLevel;
                         }
                     }
                 }
-                chain.process(block, frames);
                 long captured = capturedFrames(frames);
                 long now = System.nanoTime();
                 noteInput(sink, captured, now);

@@ -168,7 +168,7 @@ public final class NeedleGate implements Processor {
         float liftGain = 1f;
         SmoothedParameter gain = level;
         if (gain != null) {
-            liftGain = (float) gain.current();
+            liftGain = (float) gain.target();
         }
         int index = 0;
         boolean finishedFade = false;
