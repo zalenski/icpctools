@@ -32,6 +32,7 @@ public final class VinylSurfaceNoise implements Processor {
     public static final double MAX_CRACKLE_RATE = 200.0;
     /** Output trim for the added hiss, crackle, and scratch. {@code 0} dB is today's level. */
     public static final double MIN_OUTPUT_DB = -24.0;
+    /** Top of the fader. The bottom is −∞, not {@link #MIN_OUTPUT_DB}. */
     public static final double MAX_OUTPUT_DB = 12.0;
 
     private static final long LCG_MULTIPLIER = 0x5DEECE66DL;
@@ -209,12 +210,10 @@ public final class VinylSurfaceNoise implements Processor {
         return outputDb;
     }
 
-    /** Linear gain for a dB trim. {@code 0} dB is {@code 1}. */
+    /** Linear gain for a dB trim. {@code 0} dB is {@code 1}. −∞ is exactly {@code 0}. */
     public static double dbToGain(double db) {
-        if (!Double.isFinite(db)) {
-            throw new IllegalArgumentException("dB");
-        }
-        return Math.pow(10.0, db / 20.0);
+        checkDb(db);
+        return Decibels.toFactor(db);
     }
 
     /**
@@ -307,6 +306,14 @@ public final class VinylSurfaceNoise implements Processor {
         }
         if (!scratchOn) {
             scratchG = 0.0;
+        }
+        if (gainNow == 0.0 || (hissG == 0.0 && crackleG == 0.0 && scratchG == 0.0)) {
+            sharedEnv = 0.0;
+            scratchEnv = 0.0;
+            for (int channel = 0; channel < channelEnv.length; channel++) {
+                channelEnv[channel] = 0.0;
+            }
+            return;
         }
         double probability = rateNow / format.sampleRate();
         if (probability > 1.0) {
@@ -415,9 +422,8 @@ public final class VinylSurfaceNoise implements Processor {
     }
 
     private static void checkDb(double db) {
-        if (!Double.isFinite(db) || db < MIN_OUTPUT_DB || db > MAX_OUTPUT_DB) {
-            throw new IllegalArgumentException(
-                    "output dB must be in [" + MIN_OUTPUT_DB + ", " + MAX_OUTPUT_DB + "]");
+        if (Double.isNaN(db) || db == Double.POSITIVE_INFINITY || db > MAX_OUTPUT_DB) {
+            throw new IllegalArgumentException("output dB must be -inf or at most " + MAX_OUTPUT_DB);
         }
     }
 

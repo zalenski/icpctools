@@ -12,7 +12,7 @@ public final class NeedleDrop {
     public static final double THUMP_HZ = 35.0;
     public static final double CLICK_HZ = 2_500.0;
     public static final double ATTACK_SECONDS = 0.004;
-    /** {@code 0} dB is the rendered level. The window slider uses this range. */
+    /** {@code 0} dB is the rendered level. The fader top is {@link #MAX_DB}; the bottom is −∞. */
     public static final double MIN_DB = -24.0;
     public static final double MAX_DB = 12.0;
     /** Lower than the old full-scale 0.8 thump. */
@@ -134,13 +134,13 @@ public final class NeedleDrop {
     }
 
     /**
-     * Linear gain for the needle slider. {@code 0} dB is {@code 1}.
+     * Linear gain for the needle slider. {@code 0} dB is {@code 1}. −∞ is exactly {@code 0}.
      */
     public static double dbToGain(double db) {
-        if (!Double.isFinite(db) || db < MIN_DB || db > MAX_DB) {
-            throw new IllegalArgumentException("needle dB must be in [" + MIN_DB + ", " + MAX_DB + "]");
+        if (Double.isNaN(db) || db == Double.POSITIVE_INFINITY || db > MAX_DB) {
+            throw new IllegalArgumentException("needle dB must be -inf or at most " + MAX_DB);
         }
-        return Math.pow(10.0, db / 20.0);
+        return Decibels.toFactor(db);
     }
 
     /**

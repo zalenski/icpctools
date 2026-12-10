@@ -41,9 +41,14 @@ public class VinylSurfaceNoiseTest {
         assertThrows(IllegalArgumentException.class, () -> {
             plain.setOutputDb(12.5);
         });
-        assertThrows(IllegalArgumentException.class, () -> {
-            plain.setOutputDb(-24.5);
-        });
+        plain.setOutputDb(Double.NEGATIVE_INFINITY);
+        assertEquals(Double.NEGATIVE_INFINITY, plain.outputDb(), 0.0);
+        assertEquals(0.0, VinylSurfaceNoise.dbToGain(Double.NEGATIVE_INFINITY), 0.0);
+        float[] silenced = dry.clone();
+        plain.process(silenced, 3);
+        for (int i = 0; i < dry.length; i++) {
+            assertEquals(dry[i], silenced[i], 0.0f);
+        }
         assertThrows(IllegalArgumentException.class, () -> {
             VinylSurfaceNoise.dbToGain(Double.NaN);
         });
@@ -102,9 +107,10 @@ public class VinylSurfaceNoiseTest {
         assertThrows(IllegalArgumentException.class, () -> {
             plain.setCrackleDb(20.0);
         });
-        assertThrows(IllegalArgumentException.class, () -> {
-            plain.setScratchDb(-30.0);
-        });
+        plain.setScratchDb(-30.0);
+        assertEquals(-30.0, plain.scratchDb(), 0.0);
+        plain.setHissDb(Double.NEGATIVE_INFINITY);
+        assertEquals(Double.NEGATIVE_INFINITY, plain.hissDb(), 0.0);
     }
 
     @Test

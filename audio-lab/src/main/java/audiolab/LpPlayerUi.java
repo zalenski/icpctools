@@ -353,8 +353,7 @@ public final class LpPlayerUi {
         pack(mastering, effectBox("Transients", false, effects.transients::setBypassed));
         mastering.add(Box.createVerticalGlue());
 
-        int minDb = (int) VinylSurfaceNoise.MIN_OUTPUT_DB;
-        int maxDb = (int) VinylSurfaceNoise.MAX_OUTPUT_DB;
+        double maxDb = VinylSurfaceNoise.MAX_OUTPUT_DB;
         JCheckBox single = checkBox("Single (45)", false);
         single.addActionListener(event -> {
             if (single.isSelected()) {
@@ -367,23 +366,23 @@ public final class LpPlayerUi {
         });
         JPanel vinyl = effectColumn("LP");
         pack(vinyl, lp);
-        pack(vinyl, dbSlider("Needle", (int) NeedleDrop.MIN_DB, (int) NeedleDrop.MAX_DB, db -> {
+        pack(vinyl, dbSlider("Needle", NeedleDrop.MAX_DB, db -> {
             engine.setNeedleDb(db);
         }));
-        pack(vinyl, dbSlider("LP noise", minDb, maxDb, db -> {
+        pack(vinyl, dbSlider("LP noise", maxDb, db -> {
             effects.noise.setOutputDb(db);
         }));
-        pack(vinyl, noisePart("Hiss", true, minDb, maxDb, on -> {
+        pack(vinyl, noisePart("Hiss", true, maxDb, on -> {
             effects.noise.setHissEnabled(on);
         }, db -> {
             effects.noise.setHissDb(db);
         }));
-        pack(vinyl, noisePart("Crackle", true, minDb, maxDb, on -> {
+        pack(vinyl, noisePart("Crackle", true, maxDb, on -> {
             effects.noise.setCrackleEnabled(on);
         }, db -> {
             effects.noise.setCrackleDb(db);
         }));
-        pack(vinyl, noisePart("Scratch", false, minDb, maxDb, on -> {
+        pack(vinyl, noisePart("Scratch", false, maxDb, on -> {
             effects.noise.setScratch(on);
         }, db -> {
             effects.noise.setScratchDb(db);
@@ -871,20 +870,21 @@ public final class LpPlayerUi {
         return box;
     }
 
-    private static JPanel noisePart(String name, boolean on, int minDb, int maxDb, Flag flag, DbLevel level) {
+    private static JPanel noisePart(String name, boolean on, double maximumDb, Flag flag, DbLevel level) {
         JPanel row = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
         row.setAlignmentX(Component.LEFT_ALIGNMENT);
         JCheckBox box = new JCheckBox(name, on);
         box.addActionListener(event -> {
             flag.setEnabled(box.isSelected());
         });
-        JLabel value = new JLabel(signedDb(0));
-        JSlider slider = new JSlider(minDb, maxDb, 0);
+        int position = Decibels.dbToSlider(0.0, maximumDb);
+        JLabel value = dbReadout("", maximumDb);
+        JSlider slider = new JSlider(0, Decibels.STEPS, position);
         slider.setPreferredSize(new Dimension(160, slider.getPreferredSize().height));
         slider.addChangeListener(event -> {
-            int db = slider.getValue();
+            double db = Decibels.sliderToDb(slider.getValue(), maximumDb);
             level.setDb(db);
-            value.setText(signedDb(db));
+            value.setText(Decibels.format(db));
         });
         row.add(box);
         row.add(slider);
@@ -892,14 +892,15 @@ public final class LpPlayerUi {
         return row;
     }
 
-    private static JPanel dbSlider(String name, int minDb, int maxDb, DbLevel level) {
+    private static JPanel dbSlider(String name, double maximumDb, DbLevel level) {
         JPanel row = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
         row.setAlignmentX(Component.LEFT_ALIGNMENT);
-        JLabel value = new JLabel(dbText(name, 0));
-        JSlider slider = new JSlider(minDb, maxDb, 0);
+        int position = Decibels.dbToSlider(0.0, maximumDb);
+        JLabel value = dbReadout(name + ": ", maximumDb);
+        JSlider slider = new JSlider(0, Decibels.STEPS, position);
         slider.setPreferredSize(new Dimension(180, slider.getPreferredSize().height));
         slider.addChangeListener(event -> {
-            int db = slider.getValue();
+            double db = Decibels.sliderToDb(slider.getValue(), maximumDb);
             level.setDb(db);
             value.setText(dbText(name, db));
         });
@@ -944,15 +945,31 @@ public final class LpPlayerUi {
         return "R +" + number + " ms";
     }
 
-    private static String dbText(String name, int db) {
-        return name + ": " + signedDb(db);
+    private static String dbText(String name, double db) {
+        return name + ": " + Decibels.format(db);
     }
 
-    private static String signedDb(int db) {
-        if (db > 0) {
-            return "+" + db + " dB";
+    /** Wide enough for −∞, the floor, and the fader's maximum, so the row does not jump. */
+    private static JLabel dbReadout(String prefix, double maximumDb) {
+        String[] samples = new String[] {
+            prefix + Decibels.format(Double.NEGATIVE_INFINITY),
+            prefix + Decibels.format(Decibels.FLOOR_DB),
+            prefix + Decibels.format(maximumDb)
+        };
+        JLabel value = new JLabel(samples[0]);
+        int width = value.getPreferredSize().width;
+        for (int i = 1; i < samples.length; i++) {
+            value.setText(samples[i]);
+            int next = value.getPreferredSize().width;
+            if (next > width) {
+                width = next;
+            }
         }
-        return db + " dB";
+        Dimension size = new Dimension(width, value.getPreferredSize().height);
+        value.setPreferredSize(size);
+        value.setMinimumSize(size);
+        value.setText(prefix + Decibels.format(0.0));
+        return value;
     }
 
     private static JCheckBox checkBox(String label, boolean on) {
@@ -1074,7 +1091,7 @@ public final class LpPlayerUi {
     }
 
     private interface DbLevel {
-        void setDb(int db);
+        void setDb(double db);
     }
 
     private interface Flag {

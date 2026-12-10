@@ -72,11 +72,10 @@ public class NeedleDropTest {
         assertEquals(0.7f, block[2], 0f);
         assertEquals(0.7f, block[3], 0f);
         assertEquals(0.1f, block[4], 0f);
+        assertEquals(0.0, NeedleDrop.dbToGain(Double.NEGATIVE_INFINITY), 0.0);
+        assertEquals(Math.pow(10.0, -25.0 / 20.0), NeedleDrop.dbToGain(-25.0), 1.0e-12);
         assertThrows(IllegalArgumentException.class, () -> {
             NeedleDrop.dbToGain(13.0);
-        });
-        assertThrows(IllegalArgumentException.class, () -> {
-            NeedleDrop.dbToGain(-25.0);
         });
     }
 
