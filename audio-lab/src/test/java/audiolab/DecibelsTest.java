@@ -40,8 +40,28 @@ public class DecibelsTest {
     @Test
     public void unityStaysOnZeroDecibels() {
         assertEquals(0.0, Decibels.sliderToDb(Decibels.dbToSlider(0.0, 12.0), 12.0), 0.0);
+        assertEquals(0.0, Decibels.sliderToDb(850, 12.0), 0.0);
         assertEquals(0.0, Decibels.sliderToDb(Decibels.dbToSlider(0.0, 0.0), 0.0), 0.0);
         assertEquals(Decibels.STEPS, Decibels.dbToSlider(0.0, 0.0));
+    }
+
+    @Test
+    public void theDeskTaperHitsItsBreakpoints() {
+        assertEquals(12.0, Decibels.sliderToDb(Decibels.STEPS, 12.0), 0.0);
+        assertEquals(0.0, Decibels.sliderToDb(850, 12.0), 0.0);
+        assertEquals(-10.0, Decibels.sliderToDb(600, 12.0), 0.0);
+        assertEquals(-20.0, Decibels.sliderToDb(350, 12.0), 0.0);
+        assertEquals(-40.0, Decibels.sliderToDb(150, 12.0), 0.0);
+        assertEquals(Decibels.FLOOR_DB, Decibels.sliderToDb(1, 12.0), 0.0);
+        assertEquals(Double.NEGATIVE_INFINITY, Decibels.sliderToDb(0, 12.0), 0.0);
+        assertEquals(0.0, Decibels.sliderToDb(Decibels.STEPS, 0.0), 0.0);
+        assertEquals(-10.0, Decibels.sliderToDb(750, 0.0), 0.0);
+        assertEquals(-20.0, Decibels.sliderToDb(500, 0.0), 0.0);
+        assertEquals(-40.0, Decibels.sliderToDb(250, 0.0), 0.0);
+        assertEquals(Decibels.FLOOR_DB, Decibels.sliderToDb(1, 0.0), 0.0);
+        double fine = Decibels.sliderToDb(600, 12.0) - Decibels.sliderToDb(601, 12.0);
+        double coarse = Decibels.sliderToDb(1, 12.0) - Decibels.sliderToDb(2, 12.0);
+        assertTrue(Math.abs(fine) < Math.abs(coarse));
     }
 
     @Test

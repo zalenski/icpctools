@@ -5,8 +5,8 @@ import java.util.Locale;
 /**
  * Decibel scale shared by every fader that is shown in dB.
  * Slider position {@code 0} is −∞. Its linear factor is exactly {@code 0}.
- * Positions {@code 1} through {@link #STEPS} run from about {@link #FLOOR_DB} up to the
- * fader's own maximum. {@code 0} dB sits on its own step, so a default of unity stays exact.
+ * Positions {@code 1} through {@link #STEPS} use a mixing-desk taper up to the fader's
+ * own maximum. {@code 0} dB sits on its own step, so a default of unity stays exact.
  * <p>
  * −∞ is stored as {@link Double#NEGATIVE_INFINITY}. {@link #format(double)} and
  * {@link #parse(String)} are the text form of a saved setting, so that value round-trips.
@@ -136,30 +136,45 @@ public final class Decibels {
     }
 
     /**
-     * Finite ticks, linear in dB from {@link #FLOOR_DB} up to {@code maximumDb}.
-     * Unity has its own tick so the default {@code 0} dB does not land beside it.
+     * Mixing-desk taper above the −∞ detent. Position {@link #STEPS} is {@code maximumDb}.
+     * Position {@code 1} is {@link #FLOOR_DB}. Measured from the top of the travel:
+     * <ul>
+     * <li>15% (1000→850): {@code maximumDb} down to 0, when the maximum is above 0.
+     *     When the maximum is already 0, this piece has no length and 0 dB stays at the top.</li>
+     * <li>25% (850→600, or 1000→750 when the maximum is 0): 0 to −10</li>
+     * <li>25%: −10 to −20</li>
+     * <li>20% (25% when the maximum is 0): −20 to −40</li>
+     * <li>the rest, about 15%: −40 to −60</li>
+     * </ul>
+     * The next tick, position 0, is −∞. Fine steps sit around 0 to −20; the scale
+     * compresses on the way down to about −60.
      */
     private static double finiteDb(int position, double maximumDb) {
         if (maximumDb <= 0.0) {
-            return along(position, 1, STEPS, FLOOR_DB, 0.0);
+            if (position >= 750) {
+                return along(position, 750, STEPS, -10.0, 0.0);
+            }
+            if (position >= 500) {
+                return along(position, 500, 750, -20.0, -10.0);
+            }
+            if (position >= 250) {
+                return along(position, 250, 500, -40.0, -20.0);
+            }
+            return along(position, 1, 250, FLOOR_DB, -40.0);
         }
-        int unity = unityPosition(maximumDb);
-        if (position >= unity) {
-            return along(position, unity, STEPS, 0.0, maximumDb);
+        if (position >= 850) {
+            return along(position, 850, STEPS, 0.0, maximumDb);
         }
-        return along(position, 1, unity, FLOOR_DB, 0.0);
-    }
-
-    private static int unityPosition(double maximumDb) {
-        double fraction = (0.0 - FLOOR_DB) / (maximumDb - FLOOR_DB);
-        int position = (int) Math.round(fraction * STEPS);
-        if (position < 2) {
-            position = 2;
+        if (position >= 600) {
+            return along(position, 600, 850, -10.0, 0.0);
         }
-        if (position > STEPS - 1) {
-            position = STEPS - 1;
+        if (position >= 350) {
+            return along(position, 350, 600, -20.0, -10.0);
         }
-        return position;
+        if (position >= 150) {
+            return along(position, 150, 350, -40.0, -20.0);
+        }
+        return along(position, 1, 150, FLOOR_DB, -40.0);
     }
 
     private static double along(int position, int lowPosition, int highPosition, double lowDb, double highDb) {
