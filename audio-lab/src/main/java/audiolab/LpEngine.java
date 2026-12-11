@@ -61,6 +61,8 @@ public final class LpEngine implements Runnable {
     private volatile boolean rightClockActive;
     private volatile OutputMeter mainMeter;
     private volatile OutputMeter rightMeter;
+    /** Same block the speakers get. Null when WebRTC is off, which is the default. */
+    private volatile AudioSink webRtc;
 
     public LpEngine(
             AudioSource source,
@@ -113,6 +115,15 @@ public final class LpEngine implements Runnable {
      */
     public void setRealtime(boolean enabled) {
         realtimeRequested = enabled;
+    }
+
+    /**
+     * Receives the same block the speakers get, after the chain and any stereo delay.
+     * Null leaves playback unchanged. The sink must not block. A failure is detached
+     * so the speakers keep going. Set this before {@link #run()}.
+     */
+    public void setWebRtc(AudioSink sink) {
+        webRtc = sink;
     }
 
     /**
@@ -346,12 +357,14 @@ public final class LpEngine implements Runnable {
             failure = ex;
             status = message(ex);
             started.countDown();
+            finishWebRtc();
             return;
         }
         if (sink == null) {
             failure = new IllegalStateException("output did not open");
             status = failure.getMessage();
             started.countDown();
+            finishWebRtc();
             return;
         }
         ready = true;
@@ -454,6 +467,7 @@ public final class LpEngine implements Runnable {
                     stereoDelay.apply(block, frames, rightDelayMillis);
                 }
                 sink.write(block, frames);
+                copyToWebRtc(block, frames);
                 publishClocks(sink);
             }
         } catch (RuntimeException ex) {
@@ -464,7 +478,26 @@ public final class LpEngine implements Runnable {
         } finally {
             closeQuietly(sink);
             closeQuietly(source);
+            finishWebRtc();
         }
+    }
+
+    private void copyToWebRtc(float[] block, int frames) {
+        AudioSink phone = webRtc;
+        if (phone == null) {
+            return;
+        }
+        try {
+            phone.write(block, frames);
+        } catch (RuntimeException ex) {
+            webRtc = null;
+            System.err.println("webrtc tap stopped: " + message(ex));
+        }
+    }
+
+    private void finishWebRtc() {
+        closeQuietly(webRtc);
+        webRtc = null;
     }
 
     /**

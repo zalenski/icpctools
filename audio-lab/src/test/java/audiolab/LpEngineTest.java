@@ -500,6 +500,54 @@ public class LpEngineTest {
     }
 
     @Test
+    public void webRtcHearsTheSpeakerBlockAndAFailureStaysOffTheSpeakers() {
+        AudioFormat format = new AudioFormat(8_000, 1);
+        List<float[]> speakers = new ArrayList<>();
+        List<float[]> phone = new ArrayList<>();
+        LpEngine engine = new LpEngine(
+                new FiniteSource(format, 8, 0.25f),
+                new ProcessorChain(),
+                name -> new MemorySink(format, speakers),
+                "Speakers",
+                new float[] {0f, 0f, 0f, 0f},
+                4);
+        engine.setWebRtc(new MemorySink(format, phone));
+        engine.run();
+        assertEquals(2, speakers.size());
+        assertEquals(2, phone.size());
+        assertEquals(0.25f, speakers.get(0)[0], 0f);
+        assertEquals(speakers.get(0)[0], phone.get(0)[0], 0f);
+        assertEquals(speakers.get(1)[3], phone.get(1)[3], 0f);
+
+        List<float[]> again = new ArrayList<>();
+        int[] calls = new int[1];
+        LpEngine broken = new LpEngine(
+                new FiniteSource(format, 8, 0.5f),
+                new ProcessorChain(),
+                name -> new MemorySink(format, again),
+                "Speakers",
+                new float[] {0f, 0f, 0f, 0f},
+                4);
+        broken.setWebRtc(new AudioSink() {
+            @Override
+            public AudioFormat format() {
+                return format;
+            }
+
+            @Override
+            public void write(float[] buffer, int frames) {
+                calls[0]++;
+                throw new IllegalStateException("down");
+            }
+        });
+        broken.run();
+        assertEquals(2, again.size());
+        assertEquals(0.5f, again.get(0)[0], 0f);
+        assertEquals(0.5f, again.get(1)[0], 0f);
+        assertEquals(1, calls[0]);
+    }
+
+    @Test
     public void sinkThatFailsToOpenIsNotReady() {
         AudioFormat format = AudioFormat.DEFAULT;
         LpEngine engine = new LpEngine(

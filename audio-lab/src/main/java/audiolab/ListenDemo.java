@@ -80,6 +80,9 @@ public final class ListenDemo {
         double leftDelayMs = 0.0;
         double rightDelayMs = 0.0;
         boolean splitMono = false;
+        boolean webRtc = false;
+        String webRtcAddr = WebRtcHelper.DEFAULT_ADDR;
+        boolean webRtcAddrSet = false;
         for (int i = 0; i < args.length; i++) {
             String arg = args[i];
             if (arg.equals("--list")) {
@@ -239,6 +242,14 @@ public final class ListenDemo {
                 }
             } else if (arg.equals("--split-mono")) {
                 splitMono = true;
+            } else if (arg.equals("--webrtc")) {
+                webRtc = true;
+            } else if (arg.equals("--webrtc-addr") || arg.startsWith("--webrtc-addr=")) {
+                webRtcAddr = WebRtcHelper.checkAddr(valueOf(args, i, "--webrtc-addr"));
+                webRtcAddrSet = true;
+                if (!arg.startsWith("--webrtc-addr=")) {
+                    i++;
+                }
             } else {
                 throw new IllegalArgumentException("unknown argument: " + arg);
             }
@@ -271,6 +282,12 @@ public final class ListenDemo {
         }
         if (leftTarget == null) {
             checkDevices(inputName, outputName);
+        }
+        if (webRtcAddrSet && !webRtc) {
+            throw new IllegalArgumentException("pass --webrtc with --webrtc-addr");
+        }
+        if (webRtc) {
+            WebRtcHelper.checkFormat(new AudioFormat(sampleRate, channels));
         }
         return new Options(
                 list,
@@ -308,7 +325,9 @@ public final class ListenDemo {
                 rightTarget,
                 leftDelayMs,
                 rightDelayMs,
-                splitMono);
+                splitMono,
+                webRtc,
+                webRtcAddr);
     }
 
     private static void run(Options options) {
@@ -324,28 +343,33 @@ public final class ListenDemo {
             return;
         }
         guardResolvedDevices(options);
-        JavaSoundSink sink = new JavaSoundSink(format, options.encoding, options.bufferFrames, options.outputName);
+        WebRtcOutput phone = openPhone(options, format, blockFrames);
         try {
-            AudioSource source;
-            if (options.input) {
-                JavaSoundSource microphone = new JavaSoundSource(format, options.encoding, options.bufferFrames, options.inputName);
-                source = new LimitedSource(microphone, totalFrames);
-                System.out.println("Copying input to output for " + options.seconds + " s");
-            } else {
-                source = new ToneSource(format, options.hz, options.amplitude, totalFrames);
-                System.out.println("Playing " + options.hz + " Hz for " + options.seconds + " s");
-            }
+            JavaSoundSink sink = new JavaSoundSink(format, options.encoding, options.bufferFrames, options.outputName);
             try {
-                ProcessorChain chain = chain(format, options);
-                watchBypass(options, chain);
-                new AudioRunner(source, chain, sink).run(block);
-            } finally {
-                if (source instanceof LimitedSource) {
-                    ((LimitedSource) source).close();
+                AudioSource source;
+                if (options.input) {
+                    JavaSoundSource microphone = new JavaSoundSource(format, options.encoding, options.bufferFrames, options.inputName);
+                    source = new LimitedSource(microphone, totalFrames);
+                    System.out.println("Copying input to output for " + options.seconds + " s");
+                } else {
+                    source = new ToneSource(format, options.hz, options.amplitude, totalFrames);
+                    System.out.println("Playing " + options.hz + " Hz for " + options.seconds + " s");
                 }
+                try {
+                    ProcessorChain chain = chain(format, options);
+                    watchBypass(options, chain);
+                    new AudioRunner(source, chain, played(sink, phone)).run(block);
+                } finally {
+                    if (source instanceof LimitedSource) {
+                        ((LimitedSource) source).close();
+                    }
+                }
+            } finally {
+                sink.close();
             }
         } finally {
-            sink.close();
+            closePhone(phone);
         }
     }
 
@@ -364,12 +388,20 @@ public final class ListenDemo {
         List<String> rightCommand = AudioProcess.pwPlay(outputFormat, options.encoding, options.rightTarget);
         System.out.println(String.join(" ", leftCommand));
         System.out.println(String.join(" ", rightCommand));
-        AudioProcess left = AudioProcess.start(leftCommand, outputFormat, options.encoding, blockFrames, AudioProcess.StderrMode.INHERIT);
+        WebRtcOutput phone = openPhone(options, format, blockFrames);
+        AudioProcess left;
+        try {
+            left = AudioProcess.start(leftCommand, outputFormat, options.encoding, blockFrames, AudioProcess.StderrMode.INHERIT);
+        } catch (RuntimeException ex) {
+            closePhone(phone);
+            throw ex;
+        }
         AudioProcess right;
         try {
             right = AudioProcess.start(rightCommand, outputFormat, options.encoding, blockFrames, AudioProcess.StderrMode.INHERIT);
         } catch (RuntimeException ex) {
             left.close();
+            closePhone(phone);
             throw ex;
         }
         try {
@@ -396,7 +428,7 @@ public final class ListenDemo {
             try {
                 ProcessorChain chain = chain(format, options);
                 watchBypass(options, chain);
-                new AudioRunner(source, chain, sink).run(block);
+                new AudioRunner(source, chain, played(sink, phone)).run(block);
             } finally {
                 if (source instanceof LimitedSource) {
                     ((LimitedSource) source).close();
@@ -405,6 +437,33 @@ public final class ListenDemo {
         } finally {
             left.close();
             right.close();
+            closePhone(phone);
+        }
+    }
+
+    /**
+     * Starts the helper before any speaker is opened. Null when {@code --webrtc} is off,
+     * so the playback path is the speaker sink alone.
+     */
+    private static WebRtcOutput openPhone(Options options, AudioFormat format, int blockFrames) {
+        if (!options.webRtc) {
+            return null;
+        }
+        WebRtcOutput phone = WebRtcOutput.open(format, blockFrames, options.webRtcAddr);
+        System.out.println("WebRTC is on. The helper prints the page address.");
+        return phone;
+    }
+
+    private static AudioSink played(AudioSink speakers, WebRtcOutput phone) {
+        if (phone == null) {
+            return speakers;
+        }
+        return new WebRtcTee(speakers, phone);
+    }
+
+    private static void closePhone(WebRtcOutput phone) {
+        if (phone != null) {
+            phone.close();
         }
     }
 
@@ -767,7 +826,7 @@ public final class ListenDemo {
                 + " [--vinyl-wow] [--vinyl-wow-depth P] [--vinyl-flutter-depth P]"
                 + " [--feedback]"
                 + " [--left-target NODE] [--right-target NODE] [--left-delay-ms MS] [--right-delay-ms MS]"
-                + " [--split-mono]";
+                + " [--split-mono] [--webrtc] [--webrtc-addr HOST:PORT]";
     }
 
     static final class Options {
@@ -807,6 +866,8 @@ public final class ListenDemo {
         final double leftDelayMs;
         final double rightDelayMs;
         final boolean splitMono;
+        final boolean webRtc;
+        final String webRtcAddr;
 
         Options(
                 boolean list,
@@ -844,7 +905,9 @@ public final class ListenDemo {
                 String rightTarget,
                 double leftDelayMs,
                 double rightDelayMs,
-                boolean splitMono) {
+                boolean splitMono,
+                boolean webRtc,
+                String webRtcAddr) {
             this.list = list;
             this.input = input;
             this.seconds = seconds;
@@ -881,6 +944,8 @@ public final class ListenDemo {
             this.leftDelayMs = leftDelayMs;
             this.rightDelayMs = rightDelayMs;
             this.splitMono = splitMono;
+            this.webRtc = webRtc;
+            this.webRtcAddr = webRtcAddr;
         }
     }
 

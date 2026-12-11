@@ -17,6 +17,8 @@ public class LpPlayerUiTest {
         assertEquals(NeedleDropSequence.DEFAULT_WAIT_SECONDS, options.waitSeconds, 0.0);
         assertEquals(AudioFormat.DEFAULT_SAMPLE_RATE, options.sampleRate);
         assertFalse(options.realtime);
+        assertFalse(options.webRtc);
+        assertEquals(WebRtcHelper.DEFAULT_ADDR, options.webRtcAddr);
     }
 
     @Test
@@ -48,5 +50,14 @@ public class LpPlayerUiTest {
         assertThrows(IllegalArgumentException.class, () -> {
             LpPlayerUi.parse(new String[] {"--help"});
         });
+        assertThrows(IllegalArgumentException.class, () -> {
+            LpPlayerUi.parse(new String[] {"--webrtc", "--rate", "44100"});
+        });
+        assertThrows(IllegalArgumentException.class, () -> {
+            LpPlayerUi.parse(new String[] {"--webrtc-addr", "127.0.0.1:9"});
+        });
+        LpPlayerUi.Options phone = LpPlayerUi.parse(new String[] {"--webrtc", "--webrtc-addr=127.0.0.1:9000"});
+        assertTrue(phone.webRtc);
+        assertEquals("127.0.0.1:9000", phone.webRtcAddr);
     }
 }

@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -81,6 +82,43 @@ public class WebRtcTapTest {
         } finally {
             tap.close();
         }
+    }
+
+    @Test
+    public void teeKeepsTheSpeakersWhenThePhoneFails() {
+        AudioFormat format = new AudioFormat(48_000, 1);
+        List<float[]> speakers = new ArrayList<>();
+        int[] calls = new int[1];
+        WebRtcTee tee = new WebRtcTee(new AudioSink() {
+            @Override
+            public AudioFormat format() {
+                return format;
+            }
+
+            @Override
+            public void write(float[] buffer, int frames) {
+                float[] copy = new float[frames];
+                System.arraycopy(buffer, 0, copy, 0, frames);
+                speakers.add(copy);
+            }
+        }, new AudioSink() {
+            @Override
+            public AudioFormat format() {
+                return format;
+            }
+
+            @Override
+            public void write(float[] buffer, int frames) {
+                calls[0]++;
+                throw new IllegalStateException("down");
+            }
+        });
+        tee.write(new float[] {0.5f}, 1);
+        tee.write(new float[] {0.25f}, 1);
+        assertEquals(2, speakers.size());
+        assertEquals(0.5f, speakers.get(0)[0], 0f);
+        assertEquals(0.25f, speakers.get(1)[0], 0f);
+        assertEquals(1, calls[0]);
     }
 
     @Test

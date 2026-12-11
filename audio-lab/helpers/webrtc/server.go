@@ -147,6 +147,9 @@ func Start(ctx context.Context, pcm io.Reader, cfg Config) (*Running, error) {
 	}()
 	go func() {
 		pumpErr := pump(pcm, enc, h)
+		if pumpErr == nil || errors.Is(pumpErr, io.EOF) {
+			logger.Printf("stdin closed")
+		}
 		running.shutdown()
 		if errors.Is(pumpErr, io.EOF) || pumpErr == nil {
 			running.done <- nil

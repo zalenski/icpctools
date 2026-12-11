@@ -83,6 +83,9 @@ public final class LpPlayerUi {
         double waitSeconds = NeedleDropSequence.DEFAULT_WAIT_SECONDS;
         int sampleRate = AudioFormat.DEFAULT_SAMPLE_RATE;
         boolean realtime = false;
+        boolean webRtc = false;
+        String webRtcAddr = WebRtcHelper.DEFAULT_ADDR;
+        boolean webRtcAddrSet = false;
         for (int i = 0; i < args.length; i++) {
             String arg = args[i];
             if (arg.equals("--help")) {
@@ -104,6 +107,14 @@ public final class LpPlayerUi {
                 }
             } else if (arg.equals("--realtime")) {
                 realtime = true;
+            } else if (arg.equals("--webrtc")) {
+                webRtc = true;
+            } else if (arg.equals("--webrtc-addr") || arg.startsWith("--webrtc-addr=")) {
+                webRtcAddr = WebRtcHelper.checkAddr(value(args, i, "--webrtc-addr"));
+                webRtcAddrSet = true;
+                if (!arg.startsWith("--webrtc-addr=")) {
+                    i++;
+                }
             } else {
                 throw new IllegalArgumentException("unknown argument: " + arg);
             }
@@ -111,7 +122,13 @@ public final class LpPlayerUi {
         if (blackHole.isEmpty()) {
             throw new IllegalArgumentException("--blackhole needs a value");
         }
-        return new Options(blackHole, waitSeconds, sampleRate, realtime);
+        if (webRtcAddrSet && !webRtc) {
+            throw new IllegalArgumentException("pass --webrtc with --webrtc-addr");
+        }
+        if (webRtc && sampleRate != WebRtcHelper.OPUS_RATE) {
+            throw new IllegalArgumentException("--webrtc needs 48000 Hz");
+        }
+        return new Options(blackHole, waitSeconds, sampleRate, realtime, webRtc, webRtcAddr);
     }
 
     static void start(Options options) {
@@ -123,15 +140,33 @@ public final class LpPlayerUi {
         }
         String selected = PlaybackDevices.choose(original, playback);
         AudioFormat format = new AudioFormat(options.sampleRate, AudioFormat.DEFAULT_CHANNELS);
-        JavaSoundSource source = openBlackHole(format, options.blackHole);
+        WebRtcOutput phone = null;
+        if (options.webRtc) {
+            phone = WebRtcOutput.open(format, BLOCK_FRAMES, options.webRtcAddr);
+            System.out.println("WebRTC is on. The helper prints the page address.");
+        }
+        JavaSoundSource source;
+        try {
+            source = openBlackHole(format, options.blackHole);
+        } catch (RuntimeException ex) {
+            closePhone(phone);
+            throw ex;
+        }
         NowPlayingCliControl nowPlaying = new NowPlayingCliControl();
         NowPlayingWatch watch = NowPlayingWatch.open(nowPlaying);
         double delaySeconds = DelayLine.secondsFor(watch.eventsActive());
         try {
-            startEngine(options, devices, original, playback, selected, format, source, nowPlaying, watch, delaySeconds);
+            startEngine(options, devices, original, playback, selected, format, source, nowPlaying, watch, delaySeconds, phone);
         } catch (RuntimeException ex) {
             watch.close();
+            closePhone(phone);
             throw ex;
+        }
+    }
+
+    private static void closePhone(WebRtcOutput phone) {
+        if (phone != null) {
+            phone.close();
         }
     }
 
@@ -145,7 +180,8 @@ public final class LpPlayerUi {
             JavaSoundSource source,
             NowPlayingCliControl nowPlaying,
             NowPlayingWatch watch,
-            double delaySeconds) {
+            double delaySeconds,
+            WebRtcOutput phone) {
         AppNap nap = AppNap.begin(System.err);
         Effects effects = effects(format, delaySeconds);
         LpEngine engine = new LpEngine(
@@ -155,6 +191,9 @@ public final class LpPlayerUi {
                 selected,
                 NeedleDrop.render(format),
                 BLOCK_FRAMES);
+        if (phone != null) {
+            engine.setWebRtc(phone);
+        }
         effects.gate.follow(engine.needleLevel());
         if (options.realtime) {
             engine.setRealtime(true);
@@ -1083,7 +1122,7 @@ public final class LpPlayerUi {
     }
 
     private static String usage() {
-        return "Usage: LpPlayerUi [--blackhole NAME] [--wait SECONDS] [--rate R] [--realtime]";
+        return "Usage: LpPlayerUi [--blackhole NAME] [--wait SECONDS] [--rate R] [--realtime] [--webrtc] [--webrtc-addr HOST:PORT]";
     }
 
     private interface Bypass {
@@ -1154,12 +1193,16 @@ public final class LpPlayerUi {
         final double waitSeconds;
         final int sampleRate;
         final boolean realtime;
+        final boolean webRtc;
+        final String webRtcAddr;
 
-        private Options(String blackHole, double waitSeconds, int sampleRate, boolean realtime) {
+        private Options(String blackHole, double waitSeconds, int sampleRate, boolean realtime, boolean webRtc, String webRtcAddr) {
             this.blackHole = blackHole;
             this.waitSeconds = waitSeconds;
             this.sampleRate = sampleRate;
             this.realtime = realtime;
+            this.webRtc = webRtc;
+            this.webRtcAddr = webRtcAddr;
         }
     }
 }

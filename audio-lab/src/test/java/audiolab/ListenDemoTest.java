@@ -50,6 +50,24 @@ public class ListenDemoTest {
         assertEquals(0.0, options.leftDelayMs, 0.0);
         assertEquals(0.0, options.rightDelayMs, 0.0);
         assertFalse(options.splitMono);
+        assertFalse(options.webRtc);
+        assertEquals(WebRtcHelper.DEFAULT_ADDR, options.webRtcAddr);
+    }
+
+    @Test
+    public void webRtcIsOffUnlessAsked() {
+        ListenDemo.Options options = ListenDemo.parse(new String[] {"--webrtc", "--webrtc-addr", "127.0.0.1:9000"});
+        assertTrue(options.webRtc);
+        assertEquals("127.0.0.1:9000", options.webRtcAddr);
+        assertThrows(IllegalArgumentException.class, () -> {
+            ListenDemo.parse(new String[] {"--webrtc", "--rate", "44100"});
+        });
+        assertThrows(IllegalArgumentException.class, () -> {
+            ListenDemo.parse(new String[] {"--webrtc-addr=127.0.0.1:9"});
+        });
+        assertThrows(IllegalArgumentException.class, () -> {
+            ListenDemo.parse(new String[] {"--webrtc", "--channels", "6"});
+        });
     }
 
     @Test
