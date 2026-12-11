@@ -142,7 +142,11 @@ The first capture still needs the Microphone permission below, because BlackHole
 
 Closing the window restores the original system output. Ctrl-C does the same, through a shutdown hook. If the process is killed another way, set the output back by hand under System Settings → Sound → Output.
 
-`./gradlew runPlayer` takes no Gradle arguments. Ant passes them the same way as `ant run`: `ant runPlayer -Dargs="--wait 2"`. The class flags are `--blackhole NAME`, `--wait SECONDS` (0 to 30), and `--rate R`.
+`./gradlew runPlayer --args="--webrtc"` passes flags to the window. Ant passes them the same way as `ant run`: `ant runPlayer -Dargs="--wait 2"`. The class flags are `--blackhole NAME`, `--wait SECONDS` (0 to 30), `--rate R`, `--realtime`, and `--webrtc`.
+
+## Phone browser
+
+`--webrtc` also sends the processed mix to a page on a phone that is on the same Wi-Fi. Build the helper, accept the certificate warning, and tap Listen, as described in [WEB-RTC.md](WEB-RTC.md). Headphones already paired with the phone stay paired there. Without the flag, playback is unchanged.
 
 ## Microphone permission
 
