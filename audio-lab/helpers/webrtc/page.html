@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>audio-lab</title>
+  <style>
+    :root { color-scheme: dark; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font: 18px/1.45 system-ui, sans-serif;
+      background: #1c1915;
+      color: #f4efe6;
+    }
+    main { max-width: 36rem; padding: 2rem 1.25rem 3rem; }
+    h1 { font-size: 1.6rem; font-weight: 600; margin: 0 0 0.5rem; }
+    p { margin: 0 0 1rem; }
+    button {
+      font: inherit;
+      padding: 0.75rem 1.4rem;
+      border: 0;
+      border-radius: 999px;
+      background: #e7d7b1;
+      color: #1c1915;
+    }
+    button:disabled { opacity: 0.55; }
+    #status { color: #d9cbb3; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>audio-lab</h1>
+  <p>The processed mix, in this browser. Headphones already paired with this phone stay paired here.</p>
+  <button id="listen" type="button">Listen</button>
+  <p id="status">Tap Listen to start.</p>
+  <audio id="remote" autoplay playsinline></audio>
+</main>
+<script>
+const button = document.getElementById("listen");
+const status = document.getElementById("status");
+const remote = document.getElementById("remote");
+
+function setStatus(text) {
+  status.textContent = text;
+}
+
+function waitForIce(pc) {
+  if (pc.iceGatheringState === "complete") {
+    return Promise.resolve();
+  }
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      pc.removeEventListener("icegatheringstatechange", onChange);
+      reject(new Error("ICE gathering timed out"));
+    }, 4000);
+    function onChange() {
+      if (pc.iceGatheringState === "complete") {
+        clearTimeout(timer);
+        pc.removeEventListener("icegatheringstatechange", onChange);
+        resolve();
+      }
+    }
+    pc.addEventListener("icegatheringstatechange", onChange);
+  });
+}
+
+button.addEventListener("click", async () => {
+  button.disabled = true;
+  setStatus("Connecting");
+  let pc;
+  try {
+    pc = new RTCPeerConnection({ iceServers: [] });
+    pc.addTransceiver("audio", { direction: "recvonly" });
+    pc.ontrack = (event) => {
+      const stream = (event.streams && event.streams[0]) ? event.streams[0] : new MediaStream([event.track]);
+      remote.srcObject = stream;
+      remote.play().catch(() => {});
+      setStatus("Playing");
+    };
+    pc.onconnectionstatechange = () => {
+      const state = pc.connectionState;
+      if (state === "failed" || state === "disconnected" || state === "closed") {
+        setStatus("The stream stopped (" + state + ").");
+        button.disabled = false;
+      }
+    };
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    await waitForIce(pc);
+    const response = await fetch("/session", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        type: pc.localDescription.type,
+        sdp: pc.localDescription.sdp
+      })
+    });
+    if (!response.ok) {
+      throw new Error("signaling failed (" + response.status + ")");
+    }
+    const answer = await response.json();
+    await pc.setRemoteDescription(answer);
+    setStatus("Waiting for audio");
+  } catch (err) {
+    setStatus(err && err.message ? err.message : String(err));
+    button.disabled = false;
+    if (pc) {
+      pc.close();
+    }
+  }
+});
+</script>
+</body>
+</html>
