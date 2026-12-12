@@ -21,3 +21,11 @@ it('shows backend errors and non-JSON failures', async () => {
 	await expect(api.request('run', {})).rejects.toThrow('Import had errors');
 	await expect(api.request('state')).rejects.toThrow('HTTP 403');
 });
+
+it('builds preview URLs without credentials and preserves filenames', () => {
+	const api = new PhotoApi('/photo-importer/api');
+	const url = new URL(api.photoUrl({ name: 'räv + #one.png', size: 20, modified: 123 }), 'http://localhost');
+	expect(url.pathname).toBe('/photo-importer/api/photo');
+	expect(url.searchParams.get('name')).toBe('räv + #one.png');
+	expect(url.searchParams.get('modified')).toBe('123');
+});

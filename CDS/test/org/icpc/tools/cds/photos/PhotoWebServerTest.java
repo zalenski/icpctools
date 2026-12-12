@@ -1,5 +1,6 @@
 package org.icpc.tools.cds.photos;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
@@ -25,7 +26,7 @@ public class PhotoWebServerTest {
 		Path work = Files.createTempDirectory("photos-ui");
 		Path config = work.resolve("settings.properties");
 		Path source = Files.createDirectory(work.resolve("source"));
-		PhotoCliIntegrationTest.png(source.resolve("one.png"), 40, 20);
+		PhotoCliIntegrationTest.png(source.resolve("räv + one.png"), 40, 20);
 		try (PhotoApiTestServer cds = new PhotoApiTestServer(work.resolve("cds").toFile());
 				PhotoWebServer ui = new PhotoWebServer(config.toFile(), 0, Path.of("PhotoImporter/ui/build"))) {
 			HttpClient http = HttpClient.newHttpClient();
@@ -45,6 +46,13 @@ public class PhotoWebServerTest {
 			assertEquals(0, run.getInt("failed"));
 			assertEquals(1, run.getArray("otherFiles").length);
 			assertEquals(2, cds.store.files("photos").size());
+			var preview = http.send(HttpRequest.newBuilder(api.resolve("photo?" + form(Map.of("name", "räv + one.png"))))
+					.GET().build(), BodyHandlers.ofByteArray());
+			assertEquals(200, preview.statusCode());
+			assertEquals("image/png", preview.headers().firstValue("Content-Type").orElseThrow());
+			assertArrayEquals(Files.readAllBytes(work.resolve("cds/present/photos/räv + one.png")), preview.body());
+			assertEquals(404, http.send(HttpRequest.newBuilder(api.resolve("photo?name=missing.png")).GET().build(), BodyHandlers.ofByteArray()).statusCode());
+			assertEquals(400, http.send(HttpRequest.newBuilder(api.resolve("photo?name=..%2Fsecret")).GET().build(), BodyHandlers.ofByteArray()).statusCode());
 			String confirmation = run.getString("confirmation");
 			assertEquals(200, post(http, api.resolve("delete-other"), token, form(Map.of("confirmation", confirmation))).statusCode());
 			assertEquals(1, cds.store.files("photos").size());

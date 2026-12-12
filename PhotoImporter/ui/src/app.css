@@ -16,4 +16,3 @@ label { display: grid; gap: .4rem; font-size: .9rem; } input:not([type=checkbox]
 .actions { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 1.5rem; }
 button { border: 1px solid #8795a777; border-radius: .3rem; padding: .55rem .85rem; cursor: pointer; } button.primary { background: #1765bf; color: white; border-color: #1765bf; } button:disabled { opacity: .5; cursor: wait; }
 .error { color: light-dark(#a72c38, #ffadb6); } .cleanup { border-color: #b7791f; } pre { white-space: pre-wrap; max-height: 20rem; overflow: auto; font-size: .85rem; }
-table { width: 100%; text-align: left; } th, td { padding: .6rem; border-bottom: 1px solid #8795a744; } .scroll { overflow-x: auto; }

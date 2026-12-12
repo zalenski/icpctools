@@ -3,6 +3,9 @@ export type RunResult = { log: string[]; failed: number; otherFiles: PhotoFile[]
 export class PhotoApi {
 	private token = '';
 	constructor(private root: string, private fetcher: typeof fetch = fetch) {}
+	photoUrl(file: PhotoFile): string {
+		return `${this.root}/photo?${new URLSearchParams({ name: file.name, modified: String(file.modified) })}`;
+	}
 	async state(): Promise<{ settings: Record<string, string>; hasPassword: boolean; hasKey: boolean }> {
 		const state = await this.request('state');
 		this.token = state.csrfToken;

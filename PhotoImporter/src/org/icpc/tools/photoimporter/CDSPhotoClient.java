@@ -2,6 +2,7 @@ package org.icpc.tools.photoimporter;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.URI;
 import java.net.URLDecoder;
@@ -9,6 +10,7 @@ import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpRequest.BodyPublishers;
+import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandlers;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -86,6 +88,10 @@ public final class CDSPhotoClient {
 		}
 		check(response.statusCode());
 		return new JSONParser(response.body()).readObject().getString("status");
+	}
+
+	HttpResponse<InputStream> download(String catalog, String name) throws IOException {
+		return PhotoHttp.send(client, request(catalog, name).GET().build(), BodyHandlers.ofInputStream());
 	}
 
 	private static String checksum(File image) throws IOException {

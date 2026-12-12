@@ -92,6 +92,10 @@ public final class PhotoWebServer implements AutoCloseable {
 				}
 			}
 			try {
+				if (relative.equals("api/photo") && get) {
+					photo(exchange);
+					return;
+				}
 				JsonObject result = api(relative.substring(4), get, get ? Map.of() : form(exchange.getRequestBody()));
 				StringWriter writer = new StringWriter();
 				new JSONWriter(writer).writeObject(result);
@@ -105,6 +109,32 @@ public final class PhotoWebServer implements AutoCloseable {
 			}
 		} finally {
 			exchange.close();
+		}
+	}
+
+	private void photo(HttpExchange exchange) throws IOException {
+		String query = exchange.getRequestURI().getRawQuery();
+		Map<String, String> parameters = form(query == null ? "" : query);
+		String name = parameters.get("name");
+		if (name == null || name.isEmpty() || name.contains("/") || name.contains("\\") || name.equals(".") || name.equals("..")) {
+			throw new IllegalArgumentException("Expected a photo filename");
+		}
+		PhotoImporter.Options options;
+		synchronized (this) {
+			options = options();
+		}
+		var response = options.client().download(options.catalog(), name);
+		try (InputStream input = response.body()) {
+			if (response.statusCode() != 200) {
+				exchange.sendResponseHeaders(response.statusCode(), -1);
+				return;
+			}
+			exchange.getResponseHeaders().set("Content-Type", response.headers().firstValue("Content-Type").orElse("application/octet-stream"));
+			exchange.getResponseHeaders().set("Cache-Control", "no-store");
+			exchange.getResponseHeaders().set("X-Content-Type-Options", "nosniff");
+			exchange.getResponseHeaders().set("Content-Security-Policy", "sandbox; default-src 'none'");
+			exchange.sendResponseHeaders(200, 0);
+			input.transferTo(exchange.getResponseBody());
 		}
 	}
 
@@ -199,8 +229,12 @@ public final class PhotoWebServer implements AutoCloseable {
 		if (bytes.length > 65536) {
 			throw new IllegalArgumentException("Settings exceed 64 KiB");
 		}
+		return form(new String(bytes, StandardCharsets.UTF_8));
+	}
+
+	private static Map<String, String> form(String encoded) {
 		Map<String, String> values = new HashMap<>();
-		for (String pair : new String(bytes, StandardCharsets.UTF_8).split("&")) {
+		for (String pair : encoded.split("&")) {
 			String[] parts = pair.split("=", 2);
 			values.put(URLDecoder.decode(parts[0], StandardCharsets.UTF_8), parts.length == 1 ? "" : URLDecoder.decode(parts[1], StandardCharsets.UTF_8));
 		}

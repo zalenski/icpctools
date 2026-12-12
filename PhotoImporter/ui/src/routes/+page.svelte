@@ -4,6 +4,7 @@
 	import { toggleMode } from 'mode-watcher';
 	import ICPCtools from '@icpctools/contest-ui/ICPCtools';
 	import { PhotoApi, type PhotoFile, type RunResult } from '../lib/api';
+	import PhotoGallery from '../lib/PhotoGallery.svelte';
 	const api = new PhotoApi(`${resolve('/').replace(/\/$/, '')}/api`);
 	let settings: Record<string, string> = $state({ cds: '', user: '', password: '', source: '', catalog: 'photos', 'max-width': '', 'max-height': '', 'flickr-key': '', tag: '' });
 	let overwrite = $state(false);
@@ -29,6 +30,7 @@
 	}
 	async function action(name: 'save' | 'run' | 'files' | 'delete-other') {
 		busy = true;
+		files = [];
 		error = '';
 		notice = '';
 		try {
@@ -91,8 +93,8 @@
 	{#if result}
 		<section><h2>Import result</h2><pre>{result.log.join('\n') || 'No images found.'}</pre></section>
 		{#if result.confirmation && result.otherFiles.length}
-			<section class="cleanup"><h2>Other files in the destination catalog</h2><p>These files were not in this import. Deleting them affects this whole catalog, including manually uploaded files.</p><ul>{#each result.otherFiles as file}<li>{file.name} · {file.size} bytes</li>{/each}</ul><button disabled={busy} onclick={() => action('delete-other')}>Delete these {result.otherFiles.length} files</button></section>
+			<section class="cleanup"><h2>Other files in the destination catalog</h2><p>These files were not in this import. Deleting them affects this whole catalog, including manually uploaded files.</p><PhotoGallery files={result.otherFiles} {api} /><button disabled={busy} onclick={() => action('delete-other')}>Delete these {result.otherFiles.length} files</button></section>
 		{/if}
 	{/if}
-	<section><h2>Files on CDS <small>{files.length}</small></h2>{#if files.length}<div class="scroll"><table><thead><tr><th>Filename</th><th>Bytes</th><th>Modified</th></tr></thead><tbody>{#each files as file}<tr><td>{file.name}</td><td>{file.size}</td><td>{new Date(file.modified).toLocaleString()}</td></tr>{/each}</tbody></table></div>{:else}<p>Use “List files on CDS” to inspect the destination.</p>{/if}</section>
+	<section><h2>Files on CDS <small>{files.length}</small></h2>{#if files.length}<PhotoGallery {files} {api} />{:else}<p>Use “List files on CDS” to inspect the destination.</p>{/if}</section>
 </main>
