@@ -40,7 +40,8 @@ public class CDSAuth implements HttpAuthenticationMechanism {
 
 		// check if user is trying basic auth (but not for UI)
 		String uri = request.getRequestURI();
-		if (uri.startsWith("/api") || uri.startsWith("/presentation") || uri.startsWith("/stream")) {
+		if (uri.startsWith("/api") || uri.startsWith("/presentation") || uri.startsWith("/stream")
+				|| uri.startsWith("/photobooth")) {
 			String authHeader = request.getHeader(AUTHORIZATION_HEADER);
 			if (authHeader != null && authHeader.startsWith(BASIC_PREFIX)) {
 				String authValue = authHeader.substring(BASIC_PREFIX.length());

@@ -354,6 +354,23 @@ The attributes associated with the *host* element is as follows:
 
 * host: an IP address or host name.
 
+###### photobooth attribute
+
+```
+<cds photobooth="/var/icpc/photobooth">
+```
+
+Optional attribute on the root `cds` element. Captured photobooth files are stored in `photobooth/<session>/` next to `present/` in the CDS config folder. This attribute names a different folder. A path inside `present/` is ignored. The web UI is not part of this; an admin uses `curl`. See the Presentation Client readme for the filename, the session and rate calls, and examples. Upload requires an account of type `presUser`, `presAdmin`, or `admin`. List, download, session, and rate require admin or presAdmin.
+
+```
+curl -k -u admin:adm1n -X PUT --data-binary ceremony https://localhost:8443/photobooth/session
+curl -k -u admin:adm1n -X PUT --data-binary 2000000 https://localhost:8443/photobooth/rate
+curl -k -u admin:adm1n https://localhost:8443/photobooth/
+curl -k -u admin:adm1n -o photo.jpg https://localhost:8443/photobooth/ceremony/20261202T215245.370Z_225245.370_007_client12.jpg
+```
+
+`0` on the rate call means unlimited, which is also the default. The active session starts as `default`.
+
 ### Starting the CDS
 
 The CDS distribution includes a folder _bin_ (under the _wlp_ folder) that contains a variety of scripts and other tools for

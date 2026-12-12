@@ -355,7 +355,7 @@ Available presentations:
 | 62 | Snake                       | .icpc.team.snake          | Wave based on team labels
 | 63 | Sync                        | .icpc.sync                | Flashing ICPC in sync.
 | 64 | Video test                  | .icpc.team.video          | A tool to verify video.
-| 65 | Photobooth                  | .icpc.team.photobooth     | Webcam preview, countdown, then a photo or clip saved on the team machine.
+| 65 | Photobooth                  | .icpc.team.photobooth     | Webcam preview, countdown, then a photo or clip saved on the team machine and uploaded to the CDS.
 | 66 | Wave                        | .icpc.team.wave           | Do the wave!
 |    | **Test**
 | 67 | Alignment                   | .test.align               | A grid to help with projector alignment.
@@ -391,6 +391,42 @@ Send one property at a time from Presentation Admin:
 - `preview:off` leaves the screen black until a countdown starts. `preview:on` shows the camera again.
 - `source:` overrides the capture MRL. The default is `v4l2:///dev/video0`.
 - `dir:/path` changes where photos (`.jpg`) and clips (`.ts`) are saved. The default is `~/icpc-photobooth`. The client log records each saved path.
+- `upload_delay:5000` waits that many milliseconds before the first attempt to upload a new file. With no property, or `upload_delay:0`, the upload starts as soon as the file is saved. Uploading runs on its own thread and does not pause the preview, the countdown, or the next capture.
+- `session` or `session:anything` restarts the sequence number. The CDS sends this when an admin changes the active session, so a new session can start while this presentation keeps running. The client does not choose the session and does not put it in the filename.
+
+The filename is the only metadata. It is `<UTC basic ISO with milliseconds>_<local HHmmss.SSS>_<sequence, 3 digits>_<client id>.<ext>`, for example `20261202T215245.370Z_225245.370_007_client12.jpg`. UTC comes first, so a directory listing sorts by time. The sequence starts at 001 when the client switches to the presentation and whenever a `session` property arrives. The client id is the name the CDS knows: `--name`, the team id when `--name team`, or the machine address when `--name` is omitted. Characters other than letters, digits, `.`, `_`, and `-` are replaced.
+
+A failed upload is retried after 10 seconds. The client walks the remaining failed uploads one at a time, and a new capture joins that queue. The client authenticates with the same CDS user and password it used to connect. That account must be type `presUser`, `presAdmin`, or `admin`. The sample `presentation` user is type `public` and cannot upload; the sample `photobooth` user can.
+
+### Photobooth files on the CDS
+
+Uploads are stored in `photobooth/<session>/` next to `present/` in the CDS config folder. Set another folder with the `photobooth` attribute on the `cds` element of `cdsConfig.xml`. A path inside `present/` is ignored. Each upload is written to a temporary file in the session directory and moved into place. Uploads are not limited to one at a time.
+
+Until an admin sets a session, the name is `default`. A file is stored in whatever session is active when the CDS accepts the upload. The CDS remembers the session and the rate in `photobooth/.settings` and restores them after a restart.
+
+One shared target rate, in bytes per second, applies to every upload. It is unlimited until an admin sets it. `0` or `unlimited` means no limit.
+
+Listing, download, and the session and rate calls require admin or presAdmin. There is no public download. Use `https`, and `-k` with the sample certificate. The sample admin is `admin` / `adm1n`.
+
+```
+curl -k -u admin:adm1n https://localhost:8443/photobooth/session
+curl -k -u admin:adm1n -X PUT --data-binary ceremony https://localhost:8443/photobooth/session
+curl -k -u admin:adm1n https://localhost:8443/photobooth/rate
+curl -k -u admin:adm1n -X PUT --data-binary 2000000 https://localhost:8443/photobooth/rate
+curl -k -u admin:adm1n -X PUT --data-binary 0 https://localhost:8443/photobooth/rate
+curl -k -u admin:adm1n https://localhost:8443/photobooth/
+curl -k -u admin:adm1n https://localhost:8443/photobooth/ceremony
+curl -k -u admin:adm1n -o photo.jpg https://localhost:8443/photobooth/ceremony/20261202T215245.370Z_225245.370_007_client12.jpg
+```
+
+`GET /photobooth/` lists sessions. `GET /photobooth/<session>` lists the files in that session. `GET /photobooth/<session>/<file>` downloads one. `PUT /photobooth/<filename>` uploads into the active session. `session` and `rate` are not session names. The same controls accept the value in the path: `PUT /photobooth/session/ceremony` and `PUT /photobooth/rate/2000000`. Setting the session also sends `session:<name>` to the running presentation clients.
+
+A presentation user can upload the same way the client does:
+
+```
+curl -k -u photobooth:photob00th -X PUT --data-binary @photo.jpg \
+  https://localhost:8443/photobooth/20261202T215245.370Z_225245.370_007_client12.jpg
+```
 
 There is no webcam in CI. Point `source:` at an ffmpeg test pattern. A live UDP stream that vlcj can open:
 
