@@ -2,6 +2,7 @@ package org.icpc.tools.photoimporter;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.net.URI;
 import java.net.URLDecoder;
 import java.net.URLEncoder;
@@ -10,6 +11,10 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpRequest.BodyPublishers;
 import java.net.http.HttpResponse.BodyHandlers;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.security.DigestInputStream;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
@@ -63,6 +68,16 @@ public final class CDSPhotoClient {
 	}
 
 	public String upload(String catalog, String name, File image, boolean overwrite) throws IOException {
+		var head = send(request(catalog, name).method("HEAD", BodyPublishers.noBody()).build());
+		if (head.statusCode() != 404) {
+			check(head.statusCode());
+			if (head.headers().firstValue("Repr-Digest").orElse("").equals(checksum(image))) {
+				return "unchanged";
+			}
+			if (!overwrite) {
+				return "exists";
+			}
+		}
 		HttpRequest request = request(catalog, name, overwrite ? "?overwrite=true" : "")
 				.header("Content-Type", "application/octet-stream").PUT(BodyPublishers.ofFile(image.toPath())).build();
 		var response = send(request);
@@ -71,6 +86,18 @@ public final class CDSPhotoClient {
 		}
 		check(response.statusCode());
 		return new JSONParser(response.body()).readObject().getString("status");
+	}
+
+	private static String checksum(File image) throws IOException {
+		try {
+			MessageDigest digest = MessageDigest.getInstance("SHA-256");
+			try (var input = new DigestInputStream(Files.newInputStream(image.toPath()), digest)) {
+				input.transferTo(OutputStream.nullOutputStream());
+			}
+			return "sha-256=:" + Base64.getEncoder().encodeToString(digest.digest()) + ":";
+		} catch (NoSuchAlgorithmException e) {
+			throw new IllegalStateException("SHA-256 is unavailable", e);
+		}
 	}
 
 	public void delete(String catalog, String name) throws IOException {

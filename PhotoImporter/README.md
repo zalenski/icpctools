@@ -17,7 +17,8 @@ time. Temporary originals and display files are removed after the attempt.
 Catalog `teams` means `present/photos-teams`; the default is `present/photos`.
 Choose `catalog:teams` in the Photos presentation. Local filenames are preserved.
 
-- Identical bytes are reported as `unchanged`; they are not rewritten on CDS.
+- Before uploading, the importer compares the prepared image with the CDS HEAD
+  checksum. Identical bytes are reported as `unchanged` without uploading them.
 - Different bytes with an existing filename are skipped (`exists`). Use
   `--overwrite` to replace them atomically.
 - `--dry-run` prepares images and reports actions without changing CDS.
