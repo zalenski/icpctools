@@ -30,6 +30,12 @@ frontend assets). The server binds to localhost and checks host/origin and a
 per-launch token for mutations. In development, run `pnpm dev` in `ui`; the Vite
 proxy targets this launcher (`IMPORTER_URL` overrides the target).
 
+## Testing
+
+In `PhotoImporter/ui`, `pnpm check` checks types and `pnpm test` runs frontend
+unit tests. See [Browser tests](ui/e2e/README.md) for the Chromium integration suite,
+which also runs in CI.
+
 ## Building
 
 Install frontend dependencies with `pnpm install` in `PhotoImporter/ui`, then build
