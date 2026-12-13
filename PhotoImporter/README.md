@@ -1,13 +1,16 @@
 # Photo importer
 
 Upload images from a local directory to a CDS photo catalog.
-Pass connection and source options on the command line.
+Download and extract the Photo Importer release ZIP. Pass connection and source
+options on the command line:
 
 ```sh
-java -cp 'PhotoImporter/staging/*' org.icpc.tools.photoimporter.PhotoImporter \
+./photoImporter.sh \
   --cds https://localhost:8443 --user admin --password PASSWORD \
   --source /absolute/path/to/photos --catalog teams --max-width 1920
 ```
+
+On Windows, use `photoImporter.bat` with the same arguments.
 
 A directory imports its immediate regular files; subdirectories are not scanned.
 A single file or `file:` URI also works. Unsupported files are skipped. Images
@@ -37,5 +40,16 @@ Requires Java 17+:
 
 ```sh
 ant -f ContestModel/build.xml jar
-ant -f PhotoImporter/build.xml jar
+ant -f PhotoImporter/build.xml
+```
+
+The release ZIP and its checksums are written to `dist/`. The archive contains the
+start scripts, usage guides and JAR files in `lib/`. The repository's `ant build`
+also builds this utility.
+
+For a JAR-only build, use `ant -f PhotoImporter/build.xml jar`. From a source
+checkout, run it with:
+
+```sh
+java -cp 'PhotoImporter/staging/*' org.icpc.tools.photoimporter.PhotoImporter --help
 ```

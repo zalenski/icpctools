@@ -5,6 +5,7 @@
       <mkdir dir="dist"/>
       <ant dir="SWTLauncher"/>
       <ant dir="ContestModel"/>
+      <ant dir="PhotoImporter"/>
       <ant dir="PresCore"/>
       <ant dir="BalloonUtility"/>
       <ant dir="PresContest"/>
