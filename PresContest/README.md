@@ -355,19 +355,20 @@ Available presentations:
 | 62 | Snake                       | .icpc.team.snake          | Wave based on team labels
 | 63 | Sync                        | .icpc.sync                | Flashing ICPC in sync.
 | 64 | Video test                  | .icpc.team.video          | A tool to verify video.
-| 65 | Wave                        | .icpc.team.wave           | Do the wave!
+| 65 | Photobooth                  | .icpc.team.photobooth     | Webcam preview, countdown, then a photo or clip saved on the team machine.
+| 66 | Wave                        | .icpc.team.wave           | Do the wave!
 |    | **Test**
-| 66 | Alignment                   | .test.align               | A grid to help with projector alignment.
-| 67 | BSoD                        | .test.bsod                | A special hello from the other Bill
-| 68 | Chart                       | .test.chart               | A test chart
-| 69 | Clock                       | .test.clock               | The current system time on the presentation machine.
-| 70 | FPS                         | .test.fps                 | A frame rate guage
-| 71 | Synchronization             | .test.sync                | A moving ball to test synchronization of the system clock.
+| 67 | Alignment                   | .test.align               | A grid to help with projector alignment.
+| 68 | BSoD                        | .test.bsod                | A special hello from the other Bill
+| 69 | Chart                       | .test.chart               | A test chart
+| 70 | Clock                       | .test.clock               | The current system time on the presentation machine.
+| 71 | FPS                         | .test.fps                 | A frame rate guage
+| 72 | Synchronization             | .test.sync                | A moving ball to test synchronization of the system clock.
 |    | **Tile Scoreboards**
-| 72 | Team scoreboard             | .tile.team                | Team picture with overlayed scoreboard tile
-| 73 | Tile list                   | .tile.scoreboard.list     | A contest scoreboard listed alphabetically by team
-| 74 | Tile rank                   | .tile.scoreboard.rank     | A ranked contest scoreboard
-| 75 | Tiles                       | .tile.scoreboard          | The current contest standings.
+| 73 | Team scoreboard             | .tile.team                | Team picture with overlayed scoreboard tile
+| 74 | Tile list                   | .tile.scoreboard.list     | A contest scoreboard listed alphabetically by team
+| 75 | Tile rank                   | .tile.scoreboard.rank     | A ranked contest scoreboard
+| 76 | Tiles                       | .tile.scoreboard          | The current contest standings.
 
 ### Photos catalogs
 
@@ -379,3 +380,30 @@ Photos uses `CDP/present/photos/` when no catalog property is set. Apply a prope
 - `h` and `l` still select bicubic and nearest-neighbor interpolation and can be combined with a catalog by applying them separately.
 - `duration:12000` and `fade:1000` control timing independently of the catalog. Fade is off by default.
 - Switching catalogs clears both fading photos and the cache; the new catalog starts without fading from the old one.
+
+### Photobooth
+
+Photobooth opens the team camera as soon as the presentation opens, draws a preview, and publishes an H.264 HTTP MPEG-TS stream on port 8554, the same kind of stream the CDS already pulls. This iteration does not mux audio. It holds `photobooth.camera.lock` in the client working directory (`user.dir`) with `flock` (a plain file lock on Windows) until the presentation closes. The file is created if it is missing. Ansible should flock that same path, for example `./photobooth.camera.lock` when the client is started in that directory. The client scripts pass `--enable-native-access=ALL-UNNAMED` so Java 25 allows that call.
+
+Send one property at a time from Presentation Admin:
+
+- `photo` or `clip` starts the 10 second countdown immediately. `photo:1733170000000` or `photo:2026-12-02T22:00:00Z` is T-0, the shutter, so the countdown starts ten seconds earlier. `clip:` uses the same forms. If less than a full 10 second countdown remains before that shutter, including a time that has already passed, the capture is not skipped and the countdown is not shortened: a full 10 second countdown runs from now. A clip starts recording 3 seconds before zero and stops 10 seconds after zero, so the file contains the lead-in. The file is its own x264 H.264 encode, separate from the HTTP stream, so a new recording can begin on a keyframe instead of waiting for one in the source. With no timestamp the countdown is 10 seconds and recording starts 7 seconds in. When the full countdown fits, the file name uses the property's T-0. When it does not, or no time was sent, the name uses the time the picture was actually taken. The same rule names a clip. The countdown is drawn on the preview and is not in the file. Photos are unchanged. One capture at a time.
+- `preview:off` leaves the screen black until a countdown starts. `preview:on` shows the camera again.
+- `source:` overrides the capture MRL. The default is `v4l2:///dev/video0`.
+- `dir:/path` changes where photos (`.jpg`) and clips (`.ts`) are saved. The default is `~/icpc-photobooth`. The client log records each saved path.
+
+There is no webcam in CI. Point `source:` at an ffmpeg test pattern. A live UDP stream that vlcj can open:
+
+```
+ffmpeg -re -f lavfi -i "testsrc2=size=1280x720:rate=30,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:text='%{localtime\:%T}':fontsize=64:fontcolor=white:x=40:y=40" -c:v libx264 -pix_fmt yuv420p -tune zerolatency -f mpegts udp://127.0.0.1:5000
+```
+
+Then send `source:udp://@127.0.0.1:5000`. With a v4l2loopback device instead:
+
+```
+sudo modprobe v4l2loopback devices=1 video_nr=2 card_label=PhotoboothTest exclusive_caps=1
+ffmpeg -f lavfi -i "testsrc2=size=1280x720:rate=30,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:text='%{localtime\:%T}':fontsize=64:fontcolor=white:x=40:y=40" -f v4l2 -pix_fmt yuyv422 /dev/video2
+```
+
+Then send `source:v4l2:///dev/video2`. A finite file also works (`source:file:///tmp/photobooth-test.mp4`); the presentation repeats it. Send `photo` or `clip` with no timestamp to run the countdown immediately.
+

@@ -509,6 +509,13 @@
       properties="&lt;url&gt;,webcam:&lt;team-id&gt;,desktop:&lt;team-id&gt;"
       class="org.icpc.tools.presentation.contest.internal.presentations.TeamVideoPresentation"/>
    <presentation
+      id="org.icpc.tools.presentation.contest.icpc.team.photobooth"
+      name="Photobooth"
+      category="Team"
+      description="Webcam preview with a countdown, then a still photo or a short clip saved on the team machine."
+      properties="photo[:time],clip[:time],preview:on|off,source:&lt;mrl&gt;,dir:&lt;path&gt;"
+      class="org.icpc.tools.presentation.contest.internal.presentations.photobooth.PhotoboothPresentation"/>
+   <presentation
       id="org.icpc.tools.presentation.contest.icpc.team.wave"
       name="Wave"
       category="Team"
