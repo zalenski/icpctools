@@ -6,9 +6,9 @@ package org.icpc.tools.presentation.contest.internal.presentations.photobooth;
  * capture instant. A clip file starts {@link #CLIP_PREROLL_MS} before that instant and continues
  * for {@link #CLIP_MS} after it. The number is drawn on the preview and is not in the file.
  * <p>
- * A property timestamp is the countdown start, not the shutter. The shutter is that start plus
- * {@link #COUNTDOWN_MS}. A start that has already passed is not skipped: the countdown runs from
- * now, the same as a property with no time.
+ * A property timestamp is T-0, the shutter. The countdown starts {@link #COUNTDOWN_MS} before it.
+ * If less than a full countdown remains, including a shutter that has already passed, the capture
+ * is not skipped and the countdown is not shortened: a full countdown runs from now.
  */
 public final class PhotoboothCountdown {
 	public static final long COUNTDOWN_MS = 10_000L;
@@ -26,8 +26,8 @@ public final class PhotoboothCountdown {
 		public final Kind kind;
 		public final long captureAtMs;
 		/**
-		 * Planned shutter time for the file name when the start time was kept. Null when no time
-		 * was sent or the start had already passed, so the file uses the actual take.
+		 * Planned shutter (the property's T-0) for the file name when a full countdown fits.
+		 * Null when no time was sent or the shutter is too soon, so the file uses the actual take.
 		 */
 		public final Long fileAtMs;
 
@@ -46,19 +46,17 @@ public final class PhotoboothCountdown {
 	}
 
 	/**
-	 * @param startMs when the countdown should start, or null to start it now. The shutter is
-	 *            {@code startMs + COUNTDOWN_MS} when that start is still ahead.
+	 * @param shutterMs T-0, the shutter instant, or null to start the countdown now
 	 * @return null when {@code kind} is null
 	 */
-	public static Request schedule(Kind kind, Long startMs, long nowMs) {
+	public static Request schedule(Kind kind, Long shutterMs, long nowMs) {
 		if (kind == null) {
 			return null;
 		}
-		if (startMs == null || startMs.longValue() < nowMs) {
+		if (shutterMs == null || shutterMs.longValue() < nowMs + COUNTDOWN_MS) {
 			return new Request(kind, nowMs + COUNTDOWN_MS, null);
 		}
-		long shutter = startMs.longValue() + COUNTDOWN_MS;
-		return new Request(kind, shutter, Long.valueOf(shutter));
+		return new Request(kind, shutterMs.longValue(), shutterMs);
 	}
 
 	/** Wall time when a clip file starts, taken from the scheduled capture instant. */
