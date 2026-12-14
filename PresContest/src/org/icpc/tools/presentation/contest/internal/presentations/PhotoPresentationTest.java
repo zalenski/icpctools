@@ -11,9 +11,11 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
+import org.icpc.tools.contest.model.feed.ContestSource.Tagged;
 import org.icpc.tools.presentation.contest.internal.presentations.PhotoPresentation.CatalogProperty;
 import org.icpc.tools.presentation.contest.internal.presentations.PhotoPresentation.PhotoLoader;
 import org.icpc.tools.presentation.core.internal.PresentationInfo;
@@ -488,6 +490,80 @@ public class PhotoPresentationTest {
 		presentation.dispose();
 	}
 
+	@Test
+	public void unchangedTagKeepsTheListAndCatalogSwitchResetsIt() throws Exception {
+		ScriptedLoader loader = new ScriptedLoader();
+		loader.provideETags = true;
+		loader.add("/presentation/photos", "first.png", 0x112233);
+		loader.add("/presentation/photos-finals", "final.png", 0x778899);
+		PhotoPresentation presentation = new PhotoPresentation();
+		presentation.setPhotoLoader(loader);
+		presentation.init();
+		try {
+			waitUntil("initial tagged list", () -> !presentation.isLoading() && presentation.getCachedImageCount() > 0);
+			assertEquals(1, loader.deliveredLists);
+			presentation.aboutToShow();
+			waitUntil("unchanged list checked", () -> loader.listed.size() >= 2 && !presentation.isLoading());
+			assertEquals("[first.png]", loader.previousTags.get(1));
+			assertEquals(1, loader.deliveredLists);
+			BufferedImage added = loader.add("/presentation/photos", "new.png", 0x445566);
+			presentation.aboutToShow();
+			waitUntil("changed list loaded", () -> !presentation.isLoading() && presentation.isShowing(added));
+			assertEquals(2, loader.deliveredLists);
+			presentation.setProperty("catalog:finals");
+			waitUntil("finals loaded", () -> !presentation.isLoading() && loader.listed.contains("/presentation/photos-finals"));
+			assertNull(loader.previousTags.get(loader.previousTags.size() - 1));
+		} finally {
+			presentation.dispose();
+		}
+	}
+
+	@Test
+	public void aNewTagIsRememberedEvenWhenTheNamesStayTheSame() throws Exception {
+		ScriptedLoader loader = new ScriptedLoader();
+		loader.provideETags = true;
+		loader.add("/presentation/photos", "first.png", 0x112233);
+		PhotoPresentation presentation = new PhotoPresentation();
+		presentation.setPhotoLoader(loader);
+		presentation.init();
+		try {
+			waitUntil("initial list", () -> !presentation.isLoading() && presentation.getCachedImageCount() > 0);
+			loader.versionSuffix = "-updated";
+			presentation.aboutToShow();
+			waitUntil("new tag received", () -> loader.deliveredLists == 2 && !presentation.isLoading());
+			presentation.aboutToShow();
+			waitUntil("new tag reused", () -> loader.listed.size() >= 3 && !presentation.isLoading());
+			assertEquals("[first.png]-updated", loader.previousTags.get(2));
+			assertEquals(2, loader.deliveredLists);
+		} finally {
+			presentation.dispose();
+		}
+	}
+
+	@Test
+	public void aFailedListingDoesNotAdvanceTheRememberedTag() throws Exception {
+		ScriptedLoader loader = new ScriptedLoader();
+		loader.provideETags = true;
+		loader.add("/presentation/photos", "first.png", 0x112233);
+		PhotoPresentation presentation = new PhotoPresentation();
+		presentation.setPhotoLoader(loader);
+		presentation.init();
+		try {
+			waitUntil("initial list", () -> !presentation.isLoading() && presentation.getCachedImageCount() > 0);
+			BufferedImage added = loader.add("/presentation/photos", "new.png", 0x445566);
+			loader.failNextList = true;
+			presentation.aboutToShow();
+			waitUntil("failed list settled", () -> loader.listed.size() >= 2 && !presentation.isLoading());
+			assertEquals(1, loader.deliveredLists);
+			presentation.aboutToShow();
+			waitUntil("retried list loaded", () -> !presentation.isLoading() && presentation.isShowing(added));
+			assertEquals("[first.png]", loader.previousTags.get(2));
+			assertEquals(2, loader.deliveredLists);
+		} finally {
+			presentation.dispose();
+		}
+	}
+
 	private interface Check {
 		boolean ok() throws Exception;
 	}
@@ -496,6 +572,11 @@ public class PhotoPresentationTest {
 		final Map<String, String[]> names = new HashMap<>();
 		final Map<String, BufferedImage> images = new HashMap<>();
 		final List<String> listed = new ArrayList<>();
+		final List<String> previousTags = new ArrayList<>();
+		boolean provideETags;
+		String versionSuffix = "";
+		boolean failNextList;
+		int deliveredLists;
 		final List<Opened> opened = new ArrayList<>();
 		volatile String blockOpenPrefix;
 		volatile String blockListDirectory;
@@ -520,9 +601,10 @@ public class PhotoPresentationTest {
 		}
 
 		@Override
-		public String[] list(String directory) throws Exception {
+		public Optional<Tagged<String[]>> list(String directory, String previousETag) throws Exception {
 			synchronized (listed) {
 				listed.add(directory);
+				previousTags.add(previousETag);
 			}
 			if (directory.equals(blockListDirectory)) {
 				listEntered.countDown();
@@ -530,8 +612,20 @@ public class PhotoPresentationTest {
 					throw new IllegalStateException("list was not released");
 				}
 			}
+			if (failNextList) {
+				failNextList = false;
+				throw new java.io.IOException("test listing failure");
+			}
 			String[] files = names.get(directory);
-			return files == null ? null : files.clone();
+			if (files == null) {
+				return Optional.empty();
+			}
+			String etag = provideETags ? Arrays.toString(files) + versionSuffix : null;
+			if (etag != null && etag.equals(previousETag)) {
+				return Optional.empty();
+			}
+			deliveredLists++;
+			return Optional.of(new Tagged<>(files.clone(), etag));
 		}
 
 		@Override
