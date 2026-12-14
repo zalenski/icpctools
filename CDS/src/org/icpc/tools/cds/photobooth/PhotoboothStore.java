@@ -5,13 +5,17 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.DirectoryStream;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Properties;
+import java.util.Set;
 
 import org.icpc.tools.cds.CDSConfig;
 import org.icpc.tools.contest.Trace;
@@ -24,6 +28,14 @@ import org.icpc.tools.contest.Trace;
  */
 public final class PhotoboothStore {
 	static final String DEFAULT_SESSION = "default";
+
+	/**
+	 * Owner read/write and group read. Personal photos should not be world readable. The mode is
+	 * set when the temp file is created, so the move into place keeps it. A umask can only remove
+	 * bits, and 022 does not change 640.
+	 */
+	private static final Set<PosixFilePermission> PERMISSIONS = Collections
+			.unmodifiableSet(PosixFilePermissions.fromString("rw-r-----"));
 
 	private final Path root;
 	private final Object lock = new Object();
@@ -211,7 +223,7 @@ public final class PhotoboothStore {
 		if (!target.startsWith(dir)) {
 			return false;
 		}
-		Path tmp = Files.createTempFile(dir, ".part-", ".tmp");
+		Path tmp = createTempFile(dir, ".part-", ".tmp");
 		boolean moved = false;
 		try {
 			try (OutputStream out = Files.newOutputStream(tmp)) {
@@ -234,6 +246,13 @@ public final class PhotoboothStore {
 				Files.deleteIfExists(tmp);
 			}
 		}
+	}
+
+	private static Path createTempFile(Path dir, String prefix, String suffix) throws IOException {
+		if (FileSystems.getDefault().supportedFileAttributeViews().contains("posix")) {
+			return Files.createTempFile(dir, prefix, suffix, PosixFilePermissions.asFileAttribute(PERMISSIONS));
+		}
+		return Files.createTempFile(dir, prefix, suffix);
 	}
 
 	private static void moveIntoPlace(Path tmp, Path target) throws IOException {

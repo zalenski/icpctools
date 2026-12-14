@@ -2,13 +2,16 @@ package org.icpc.tools.cds.photobooth;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import org.junit.Assume;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
@@ -58,6 +61,17 @@ public class PhotoboothStoreTest {
 		assertEquals("20261202T215245.370Z_225245.370_001_client12.ts", files.get(0).name);
 		assertNull(store.files("missing"));
 		assertNull(store.file("ceremony", "../default/20261202T215245.370Z_225245.370_007_client12.jpg"));
+	}
+
+	@Test
+	public void storedFileIsMode640OnPosix() throws Exception {
+		Assume.assumeTrue(FileSystems.getDefault().supportedFileAttributeViews().contains("posix"));
+		Path root = Files.createTempDirectory("photobooth-mode");
+		PhotoboothStore store = new PhotoboothStore(root);
+		assertTrue(store.write("20261202T215245.370Z_225245.370_007_client12.jpg", bytes("mode")));
+		Path saved = root.resolve("default/20261202T215245.370Z_225245.370_007_client12.jpg");
+		// umask 022 would turn a 666 create into 644. 640 has no other-write or group-write bit for it to remove.
+		assertEquals(PosixFilePermissions.fromString("rw-r-----"), Files.getPosixFilePermissions(saved));
 	}
 
 	@Test
