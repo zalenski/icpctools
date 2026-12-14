@@ -4,6 +4,13 @@ import java.io.BufferedInputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.Arrays;
+import java.util.Base64;
+import java.util.Comparator;
+import java.util.Enumeration;
 
 import jakarta.servlet.ServletException;
 import jakarta.servlet.ServletOutputStream;
@@ -15,6 +22,16 @@ import jakarta.servlet.http.HttpServletResponse;
 @WebServlet(urlPatterns = "/presentation/*")
 public class PresentationFilesServlet extends HttpServlet {
 	private static final long serialVersionUID = 1L;
+
+	@Override
+	protected void doHead(HttpServletRequest request, HttpServletResponse response) throws ServletException, IOException {
+		File folder = PresentationFilesHelper.getFile(request.getPathInfo());
+		if (folder != null && folder.isDirectory()) {
+			sendDirectory(folder, request, response);
+		} else {
+			super.doHead(request, response);
+		}
+	}
 
 	@Override
 	protected void doGet(HttpServletRequest request, HttpServletResponse response) throws ServletException, IOException {
@@ -31,15 +48,65 @@ public class PresentationFilesServlet extends HttpServlet {
 		}
 
 		if (f.isDirectory()) {
-			File[] files = f.listFiles();
-
-			request.setAttribute("folder", f.getName());
-			request.setAttribute("files", files);
-			request.getRequestDispatcher("/WEB-INF/jsps/directory.jsp").forward(request, response);
+			sendDirectory(f, request, response);
 			return;
 		}
 
 		sendFile(f, request, response);
+	}
+
+	static void sendDirectory(File folder, HttpServletRequest request, HttpServletResponse response)
+			throws ServletException, IOException {
+		File[] files = folder.listFiles();
+		if (files == null) {
+			response.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
+			return;
+		}
+		Arrays.sort(files, Comparator.comparing(File::getName));
+		String etag = directoryETag(files);
+		response.setHeader("ETag", etag);
+		response.setHeader("Cache-Control", "private, no-cache");
+		response.setHeader("Vary", "Authorization, Cookie");
+		if (matchesETag(request, etag)) {
+			response.setStatus(HttpServletResponse.SC_NOT_MODIFIED);
+			return;
+		}
+		if ("HEAD".equals(request.getMethod())) {
+			return;
+		}
+		request.setAttribute("folder", folder.getName());
+		request.setAttribute("files", files);
+		request.getRequestDispatcher("/WEB-INF/jsps/directory.jsp").forward(request, response);
+	}
+
+	private static String directoryETag(File[] files) {
+		try {
+			MessageDigest digest = MessageDigest.getInstance("SHA-256");
+			for (File file : files) {
+				digest.update(file.getName().getBytes(StandardCharsets.UTF_8));
+				digest.update((byte) 0);
+			}
+			// The weak tag tracks entry names in the listing.
+			return "W/\"" + Base64.getUrlEncoder().withoutPadding().encodeToString(digest.digest()) + "\"";
+		} catch (NoSuchAlgorithmException e) {
+			throw new IllegalStateException("SHA-256 is unavailable", e);
+		}
+	}
+
+	private static boolean matchesETag(HttpServletRequest request, String etag) {
+		Enumeration<String> headers = request.getHeaders("If-None-Match");
+		while (headers != null && headers.hasMoreElements()) {
+			for (String tag : headers.nextElement().split(",")) {
+				tag = tag.trim();
+				if (tag.startsWith("W/")) {
+					tag = tag.substring(2);
+				}
+				if (tag.equals("*") || tag.equals(etag.substring(2))) {
+					return true;
+				}
+			}
+		}
+		return false;
 	}
 
 	public static void sendFile(File f, HttpServletRequest request, HttpServletResponse response) throws IOException {
