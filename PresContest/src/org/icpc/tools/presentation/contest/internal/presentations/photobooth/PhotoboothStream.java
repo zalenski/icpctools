@@ -7,7 +7,7 @@ import java.nio.file.Path;
  * stream the team machines already send for the CDS to pull: H.264 in an HTTP MPEG-TS on port
  * 8080. Audio is left off so a camera or test pattern without an audio device still plays.
  * The preview is the {@code display} duplicate, so the callback surface still receives full
- * frames. A clip adds a file duplicate for exactly the recorded interval.
+ * frames. A clip adds a second x264 transcode, written to a file for the recorded interval.
  */
 public final class PhotoboothStream {
 	public static final int PORT = 8080;
@@ -24,7 +24,10 @@ public final class PhotoboothStream {
 		if (clipPath.indexOf('\'') >= 0 || clipPath.indexOf('{') >= 0 || clipPath.indexOf('}') >= 0) {
 			throw new IllegalArgumentException("Clip path cannot contain quotes or braces");
 		}
-		return "#duplicate{dst=display,dst='" + http + "',dst='std{access=file,mux=ts,dst=" + clipPath + "}'}";
+		// TODO consider single encoding (one encoder for the HTTP stream and the clip; the stream keyint would then decide where a clip can start)
+		String file = "transcode{venc=x264{keyint=15},vcodec=h264,vb=0,scale=0,fps=30}:std{access=file,mux=ts,dst="
+				+ clipPath + "}";
+		return "#duplicate{dst=display,dst='" + http + "',dst='" + file + "'}";
 	}
 
 	public static String[] options(String clipPath) {

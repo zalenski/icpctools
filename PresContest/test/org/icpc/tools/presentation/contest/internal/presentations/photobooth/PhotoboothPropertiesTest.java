@@ -95,7 +95,8 @@ public class PhotoboothPropertiesTest {
 		assertEquals(8080, PhotoboothStream.PORT);
 
 		String clip = PhotoboothStream.sout("/tmp/photobooth-clip.ts");
-		assertTrue(clip.contains("mux=ts,dst=/tmp/photobooth-clip.ts"));
+		assertEquals("#duplicate{dst=display,dst='transcode{venc=x264{keyint=15},vcodec=h264,vb=0,scale=0,fps=30}:http{mux=ts,dst=:8080}',dst='transcode{venc=x264{keyint=15},vcodec=h264,vb=0,scale=0,fps=30}:std{access=file,mux=ts,dst=/tmp/photobooth-clip.ts}'}",
+				clip);
 		assertTrue(PhotoboothStream.options(null)[0].startsWith(":sout="));
 		assertTrue(PhotoboothStream.repeats("file:///tmp/photobooth-test.mp4"));
 		assertFalse(PhotoboothStream.repeats("v4l2:///dev/video0"));
