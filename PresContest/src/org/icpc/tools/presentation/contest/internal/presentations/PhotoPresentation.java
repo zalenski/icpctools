@@ -6,13 +6,17 @@ import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.geom.Point2D;
 import java.awt.image.BufferedImage;
+import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.regex.Pattern;
 
 import org.icpc.tools.contest.Trace;
 import org.icpc.tools.contest.model.feed.ContestSource;
+import org.icpc.tools.contest.model.feed.ContestSource.Tagged;
 import org.icpc.tools.presentation.contest.internal.ImageHelper;
 import org.icpc.tools.presentation.core.Presentation;
 
@@ -44,7 +48,7 @@ public class PhotoPresentation extends Presentation {
 	}
 
 	interface PhotoLoader {
-		String[] list(String directory) throws Exception;
+		Optional<Tagged<String[]>> list(String directory, String previousETag) throws Exception;
 
 		BufferedImage open(String path) throws Exception;
 	}
@@ -54,12 +58,12 @@ public class PhotoPresentation extends Presentation {
 	private volatile boolean active;
 	private volatile PhotoLoader loader = new PhotoLoader() {
 		@Override
-		public String[] list(String directory) throws Exception {
+		public Optional<Tagged<String[]>> list(String directory, String previousETag) throws Exception {
 			ContestSource source = ContestSource.getInstance();
 			if (source == null) {
-				return null;
+				throw new IOException("No contest source");
 			}
-			return source.getDirectory(directory);
+			return source.getDirectory(directory, previousETag);
 		}
 
 		@Override
@@ -78,6 +82,7 @@ public class PhotoPresentation extends Presentation {
 	private final List<BufferedImage> images = new ArrayList<>(4);
 	private int num;
 	private String[] filenames;
+	private String listingETag;
 	private int generation;
 	private int loadingGeneration = -1;
 	private int discardedImages;
@@ -108,13 +113,14 @@ public class PhotoPresentation extends Presentation {
 			directory = directoryForCatalog(catalog);
 			discardImages();
 			filenames = null;
+			listingETag = null;
 			num = 0;
-			// Reserve the listing before aboutToShow() can start a cache-only load.
-			runLoad(gen, directory, true);
+			// Reserve the initial load before aboutToShow() can start another one.
+			runLoad(gen, directory);
 		}
 	}
 
-	private void runLoad(final int gen, final String directory, final boolean fetchListing) {
+	private void runLoad(final int gen, final String directory) {
 		synchronized (images) {
 			if (!active || gen != generation) {
 				return;
@@ -129,9 +135,7 @@ public class PhotoPresentation extends Presentation {
 			@Override
 			public void run() {
 				try {
-					if (fetchListing) {
-						fetchListing(gen, directory);
-					}
+					fetchListing(gen, directory);
 					fillCache(gen, directory);
 				} finally {
 					synchronized (images) {
@@ -145,18 +149,40 @@ public class PhotoPresentation extends Presentation {
 	}
 
 	private void fetchListing(int gen, String directory) {
-		String[] names = null;
-		try {
-			names = loader.list(directory);
-		} catch (Exception e) {
-			Trace.trace(Trace.ERROR, "Could not load " + directory + " contents: " + e.getMessage());
-		}
+		String previousETag;
 		synchronized (images) {
 			if (!active || gen != generation) {
 				return;
 			}
+			previousETag = listingETag;
+		}
+		Optional<Tagged<String[]>> listing;
+		try {
+			listing = loader.list(directory, previousETag);
+		} catch (Exception e) {
+			Trace.trace(Trace.ERROR, "Could not load " + directory + " contents: " + e.getMessage());
+			return;
+		}
+		if (listing.isEmpty()) {
+			return;
+		}
+		Tagged<String[]> fetched = listing.get();
+		synchronized (images) {
+			if (!active || gen != generation) {
+				return;
+			}
+			listingETag = fetched.etag();
+			String[] names = fetched.value();
+			if (Arrays.equals(filenames, names)) {
+				return;
+			}
+			// Refresh only the preload queue; the current photo and fade keep playing.
+			for (BufferedImage image : images) {
+				image.flush();
+				discardedImages++;
+			}
+			images.clear();
 			filenames = names;
-			num = 0;
 		}
 	}
 
@@ -227,7 +253,7 @@ public class PhotoPresentation extends Presentation {
 			gen = generation;
 			directory = directoryForCatalog(catalog);
 		}
-		runLoad(gen, directory, false);
+		runLoad(gen, directory);
 		return switched;
 	}
 
