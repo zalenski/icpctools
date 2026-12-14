@@ -5,6 +5,7 @@ import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileNotFoundException;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -30,6 +31,7 @@ import java.text.NumberFormat;
 import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
@@ -271,6 +273,20 @@ public class RESTContestSource extends DiskContestSource {
 	}
 
 	@Override
+	public synchronized Optional<Tagged<File>> getFile(String path, String previousETag) throws Exception {
+		File file = getFile(path);
+		if (!file.isFile()) {
+			throw new FileNotFoundException(path);
+		}
+		FileReference ref = super.isCache() ? getFileRef(file) : null;
+		String etag = ref == null ? null : ref.etag;
+		if (etag != null && etag.equals(previousETag)) {
+			return Optional.empty();
+		}
+		return Optional.of(new Tagged<>(file, etag));
+	}
+
+	@Override
 	public File getFile(ContestType type, String id, FileReference ref, String property) throws Exception {
 		File file = super.getFile(type, id, ref, property);
 
@@ -366,7 +382,9 @@ public class RESTContestSource extends DiskContestSource {
 		sb.append(" (" + status + ")");
 
 		if (status == HttpURLConnection.HTTP_NOT_FOUND) {
-			localFile.delete();
+			synchronized (this) {
+				localFile.delete();
+			}
 			Trace.trace(Trace.INFO, sb.toString());
 			return;
 		}
@@ -424,7 +442,12 @@ public class RESTContestSource extends DiskContestSource {
 			Trace.trace(Trace.WARNING, href + " matches existing local file " + newRef);
 		}
 
-		if (!localFile.exists() || mod == 0 || localFile.lastModified() != mod) {
+		storeDownloadedFile(temp, localFile, href, conn.getHeaderField("ETag"), mod);
+	}
+
+	// Publish cache bytes and their metadata together with respect to tagged reads.
+	private synchronized void storeDownloadedFile(File temp, File localFile, String href, String etag, long mod) {
+		if (!localFile.exists() || mod == 0 || localFile.lastModified() != mod || etag != null) {
 			try {
 				Files.move(temp.toPath(), localFile.toPath(), StandardCopyOption.ATOMIC_MOVE);
 			} catch (IOException e) {
@@ -441,12 +464,13 @@ public class RESTContestSource extends DiskContestSource {
 			}
 
 			// be paranoid and set the timestamp after move as well
-			if (mod != 0)
+			if (mod != 0) {
 				localFile.setLastModified(mod);
-		} else
+			}
+		} else {
 			temp.delete();
+		}
 
-		String etag = conn.getHeaderField("ETag");
 		updateFileInfo(localFile, href, etag);
 	}
 
@@ -479,18 +503,28 @@ public class RESTContestSource extends DiskContestSource {
 	@Override
 	public String[] getDirectory(String path) throws IOException {
 		try {
-			String path2 = path;
-			if (!path2.endsWith("/"))
-				path2 += "/";
-			File file = getFile(path2);
-			if (file == null || !file.exists())
-				return null;
-
-			return LinkParser.parse(file);
+			return getDirectory(path, null).map(Tagged::value).orElse(null);
 		} catch (Exception e) {
 			Trace.trace(Trace.ERROR, "Error reading filenames", e);
 		}
 		return null;
+	}
+
+	@Override
+	public synchronized Optional<Tagged<String[]>> getDirectory(String path, String previousETag) throws IOException {
+		try {
+			String directory = path.endsWith("/") ? path : path + "/";
+			Optional<Tagged<File>> file = getFile(directory, previousETag);
+			if (file.isEmpty()) {
+				return Optional.empty();
+			}
+			Tagged<File> fetched = file.get();
+			return Optional.of(new Tagged<>(LinkParser.parse(fetched.value()), fetched.etag()));
+		} catch (IOException e) {
+			throw e;
+		} catch (Exception e) {
+			throw new IOException("Could not read directory " + path, e);
+		}
 	}
 
 	private String[] getCachedFeedContent() throws Exception {

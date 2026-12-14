@@ -3,11 +3,13 @@ package org.icpc.tools.contest.model.feed;
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.File;
+import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 import org.icpc.tools.contest.Trace;
 import org.icpc.tools.contest.model.IContest;
@@ -36,6 +38,9 @@ import org.icpc.tools.contest.model.internal.IContestModifier;
  * A corresponding folder is usually created in temp to cache information and improve performance.
  */
 public abstract class ContestSource {
+	/** A fetched value and its ETag. The tag is null if the source provides none. */
+	public record Tagged<T>(T value, String etag) { }
+
 	protected static ContestSource instance;
 
 	private static final Object lock = new Object();
@@ -112,6 +117,18 @@ public abstract class ContestSource {
 	}
 
 	/**
+	 * Returns empty when the current ETag matches previousETag. A null previousETag always
+	 * returns the file. The file refers to the cache and may be replaced by later requests.
+	 */
+	public Optional<Tagged<File>> getFile(String path, String previousETag) throws Exception {
+		File file = getFile(path);
+		if (file == null || !file.isFile()) {
+			throw new FileNotFoundException(path);
+		}
+		return Optional.of(new Tagged<>(file, null));
+	}
+
+	/**
 	 * Returns files from within the contest root, e.g. /submissions/15/files.
 	 *
 	 * @param path
@@ -128,6 +145,18 @@ public abstract class ContestSource {
 	 */
 	public String[] getDirectory(String path) throws Exception {
 		return null;
+	}
+
+	/**
+	 * Returns empty when the current ETag matches previousETag. A null previousETag or a source
+	 * without ETags always returns the list.
+	 */
+	public Optional<Tagged<String[]>> getDirectory(String path, String previousETag) throws Exception {
+		String[] names = getDirectory(path);
+		if (names == null) {
+			throw new FileNotFoundException(path);
+		}
+		return Optional.of(new Tagged<>(names, null));
 	}
 
 	public Contest loadContest(IContestListener listener) {
