@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project basedir="." default="dist" name="org.icpc.tools.photoimporter">
+  <property name="contest.model" value="../ContestModel"/>
+  <import file="${contest.model}/common.xml"/>
+  <property name="title" value="ICPC Photo Importer"/>
+  <property name="jar.name" value="photoImporter"/>
+  <target name="stage">
+    <copy todir="staging">
+      <fileset dir="${contest.model}/staging" includes="contestModel.jar"/>
+    </copy>
+  </target>
+  <target name="dist" depends="jar,version">
+    <mkdir dir="../dist"/>
+    <property name="zip.path" value="../dist/${jar.name}-${version}.${build.number}.zip"/>
+    <zip destfile="${zip.path}">
+      <zipfileset dir="staging" includes="*.jar VERSION" prefix="lib"/>
+      <zipfileset dir="scripts" filemode="755"/>
+      <zipfileset dir=".." includes="LICENSE"/>
+      <zipfileset dir="." includes="*.md"/>
+    </zip>
+    <checksum file="${zip.path}" algorithm="SHA-256" fileext=".sha256"/>
+    <checksum file="${zip.path}" algorithm="SHA-512" fileext=".sha512"/>
+  </target>
+</project>
