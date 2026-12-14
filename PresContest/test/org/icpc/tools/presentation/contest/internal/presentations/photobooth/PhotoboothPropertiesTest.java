@@ -95,7 +95,7 @@ public class PhotoboothPropertiesTest {
 		assertEquals(8080, PhotoboothStream.PORT);
 
 		String clip = PhotoboothStream.sout("/tmp/photobooth-clip.ts");
-		assertEquals("#duplicate{dst=display,dst='transcode{venc=x264{keyint=15},vcodec=h264,vb=0,scale=0,fps=30}:http{mux=ts,dst=:8080}',dst='transcode{venc=x264{keyint=15},vcodec=h264,vb=0,scale=0,fps=30}:std{access=file,mux=ts,dst=/tmp/photobooth-clip.ts}'}",
+		assertEquals("#duplicate{dst=display,dst='transcode{venc=x264{keyint=15},vcodec=h264,vb=0,scale=0,fps=30}:http{mux=ts,dst=:8080}',dst='transcode{venc=x264{keyint=15},vcodec=h264,vb=0,scale=0,fps=30}:std{access=file,mux=ts,dst=\"/tmp/photobooth-clip.ts\"}'}",
 				clip);
 		assertTrue(PhotoboothStream.options(null)[0].startsWith(":sout="));
 		assertTrue(PhotoboothStream.repeats("file:///tmp/photobooth-test.mp4"));
@@ -104,12 +104,11 @@ public class PhotoboothPropertiesTest {
 	}
 
 	@Test
-	public void unsafeClipPathsAreRecordedSomewhereSafe() {
-		assertFalse(PhotoboothStream.soutSafe("/home/Team Name/clip.ts"));
-		Path target = Path.of("/home/Team Name/clip.ts");
-		Path recording = PhotoboothStream.recordingPath(target, 1700000000000L);
-		assertTrue(PhotoboothStream.soutSafe(recording.toString()));
-		assertTrue(!recording.equals(target));
-		assertEquals(Path.of("/tmp/safe.ts"), PhotoboothStream.recordingPath(Path.of("/tmp/safe.ts"), 1L));
+	public void clipSoutQuotesAPathWithSpacesAndCommas() {
+		String clip = PhotoboothStream.sout("/home/Team Name/clip,1.ts");
+		assertEquals("#duplicate{dst=display,dst='transcode{venc=x264{keyint=15},vcodec=h264,vb=0,scale=0,fps=30}:http{mux=ts,dst=:8080}',dst='transcode{venc=x264{keyint=15},vcodec=h264,vb=0,scale=0,fps=30}:std{access=file,mux=ts,dst=\"/home/Team Name/clip,1.ts\"}'}",
+				clip);
+		String escaped = PhotoboothStream.sout("/tmp/a\"b\\c.ts");
+		assertTrue(escaped.contains("dst=\"/tmp/a\\\\\"b\\\\\\\\c.ts\""));
 	}
 }
