@@ -28,7 +28,7 @@ goto :restart
 
 :restart
 
-java -Xmx4096m -cp "%LIBDIR%\*" org.icpc.tools.presentation.contest.internal.ClientLauncher %params%  
+java --enable-native-access=ALL-UNNAMED -Xmx4096m -cp "%LIBDIR%\*" org.icpc.tools.presentation.contest.internal.ClientLauncher %params%  
 
 if errorlevel 255 goto :restart
 if errorlevel 254 goto :update

@@ -9,7 +9,7 @@
    <property name="timestamp.english" value="${date.english} ${time.english}"/>
    <property environment="env"/>
    <property name="debuglevel" value="source,lines,vars"/>
-   <property name="release" value="17"/>
+   <property name="release" value="25"/>
    <property file="../version.properties"/>
    <target name="clean">
       <delete dir="bin"/>

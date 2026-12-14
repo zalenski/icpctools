@@ -21,6 +21,7 @@ import org.icpc.tools.contest.Trace;
 import org.icpc.tools.contest.model.feed.JSONEncoder;
 import org.icpc.tools.contest.model.feed.RESTContestSource;
 import org.icpc.tools.presentation.contest.internal.presentations.BrandingPresentation;
+import org.icpc.tools.presentation.contest.internal.presentations.photobooth.PhotoboothClock;
 import org.icpc.tools.presentation.core.DisplayConfig;
 import org.icpc.tools.presentation.core.IPresentationHandler;
 import org.icpc.tools.presentation.core.Presentation;
@@ -361,6 +362,7 @@ public class PresentationClient extends BasicClient {
 	protected void handleTime() {
 		if (window != null && window instanceof PresentationWindowImpl)
 			((PresentationWindowImpl) window).setNanoTimeDelta(nanoTimeDelta);
+		PhotoboothClock.noteDelta(nanoTimeDelta);
 	}
 
 	protected void writeSnapshot(final BufferedImage image) {

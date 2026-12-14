@@ -355,19 +355,20 @@ Available presentations:
 | 62 | Snake                       | .icpc.team.snake          | Wave based on team labels
 | 63 | Sync                        | .icpc.sync                | Flashing ICPC in sync.
 | 64 | Video test                  | .icpc.team.video          | A tool to verify video.
-| 65 | Wave                        | .icpc.team.wave           | Do the wave!
+| 65 | Photobooth                  | .icpc.team.photobooth     | Webcam preview, countdown, then a photo or clip saved on the team machine.
+| 66 | Wave                        | .icpc.team.wave           | Do the wave!
 |    | **Test**
-| 66 | Alignment                   | .test.align               | A grid to help with projector alignment.
-| 67 | BSoD                        | .test.bsod                | A special hello from the other Bill
-| 68 | Chart                       | .test.chart               | A test chart
-| 69 | Clock                       | .test.clock               | The current system time on the presentation machine.
-| 70 | FPS                         | .test.fps                 | A frame rate guage
-| 71 | Synchronization             | .test.sync                | A moving ball to test synchronization of the system clock.
+| 67 | Alignment                   | .test.align               | A grid to help with projector alignment.
+| 68 | BSoD                        | .test.bsod                | A special hello from the other Bill
+| 69 | Chart                       | .test.chart               | A test chart
+| 70 | Clock                       | .test.clock               | The current system time on the presentation machine.
+| 71 | FPS                         | .test.fps                 | A frame rate guage
+| 72 | Synchronization             | .test.sync                | A moving ball to test synchronization of the system clock.
 |    | **Tile Scoreboards**
-| 72 | Team scoreboard             | .tile.team                | Team picture with overlayed scoreboard tile
-| 73 | Tile list                   | .tile.scoreboard.list     | A contest scoreboard listed alphabetically by team
-| 74 | Tile rank                   | .tile.scoreboard.rank     | A ranked contest scoreboard
-| 75 | Tiles                       | .tile.scoreboard          | The current contest standings.
+| 73 | Team scoreboard             | .tile.team                | Team picture with overlayed scoreboard tile
+| 74 | Tile list                   | .tile.scoreboard.list     | A contest scoreboard listed alphabetically by team
+| 75 | Tile rank                   | .tile.scoreboard.rank     | A ranked contest scoreboard
+| 76 | Tiles                       | .tile.scoreboard          | The current contest standings.
 
 ### Photos catalogs
 
@@ -379,3 +380,31 @@ Photos uses `CDP/present/photos/` when no catalog property is set. Apply a prope
 - `h` and `l` still select bicubic and nearest-neighbor interpolation and can be combined with a catalog by applying them separately.
 - `duration:12000` and `fade:1000` control timing independently of the catalog. Fade is off by default.
 - Switching catalogs clears both fading photos and the cache; the new catalog starts without fading from the old one.
+
+### Photobooth
+
+Photobooth opens the team camera as soon as the presentation opens, draws a preview, and publishes an H.264 HTTP MPEG-TS stream on port 8080, the same kind of stream the CDS already pulls. This iteration does not mux audio. It holds `/tmp/icpc-camera.lock` with `flock` (a plain file lock on Windows) until the presentation closes. The client scripts pass `--enable-native-access=ALL-UNNAMED` so Java 25 allows that call.
+
+Send one property at a time from Presentation Admin:
+
+- `photo` or `clip` starts the 10 second countdown immediately. `photo:1733170000000` or `photo:2026-12-02T22:00:00Z` takes the picture at that instant, so the countdown starts ten seconds earlier. `clip:` uses the same forms. One capture at a time.
+- `preview:off` leaves the screen black until a countdown starts. `preview:on` shows the camera again.
+- `source:` overrides the capture MRL. The default is `v4l2:///dev/video0`.
+- `dir:/path` changes where photos (`.jpg`) and clips (`.ts`) are saved. The default is `~/icpc-photobooth`. The client log records each saved path.
+- `lock:/path` chooses the lock file before the camera is opened.
+
+There is no webcam in CI. Point `source:` at an ffmpeg test pattern. A live UDP stream that vlcj can open:
+
+```
+ffmpeg -re -f lavfi -i "testsrc2=size=1280x720:rate=30,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:text='%{localtime\:%T}':fontsize=64:fontcolor=white:x=40:y=40" -c:v libx264 -pix_fmt yuv420p -tune zerolatency -f mpegts udp://127.0.0.1:5000
+```
+
+Then send `source:udp://@127.0.0.1:5000`. With a v4l2loopback device instead:
+
+```
+sudo modprobe v4l2loopback devices=1 video_nr=2 card_label=PhotoboothTest exclusive_caps=1
+ffmpeg -f lavfi -i "testsrc2=size=1280x720:rate=30,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:text='%{localtime\:%T}':fontsize=64:fontcolor=white:x=40:y=40" -f v4l2 -pix_fmt yuyv422 /dev/video2
+```
+
+Then send `source:v4l2:///dev/video2`. A finite file also works (`source:file:///tmp/photobooth-test.mp4`); the presentation repeats it. Send `photo` or `clip` with no timestamp to run the countdown immediately.
+
