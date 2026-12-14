@@ -34,10 +34,50 @@ jobs:
         with:
           name: build
           path: dist/*
+  photo-ui-tests:
+    runs-on: ubuntu-26.04
+    container: ghcr.io/icpctools/builder
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Install libatomic
+        run: apt-get update && apt-get install -y --no-install-recommends libatomic1
+      - name: Install pnpm and Node
+        uses: pnpm/setup@v3.2.0
+        with:
+          working-directory: PhotoImporter/ui
+          runtime: node@24
+          cache: true
+          cache-dependency-path: PhotoImporter/ui/pnpm-lock.yaml
+          install: false
+      - name: Install UI dependencies and Chromium
+        working-directory: PhotoImporter/ui
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec playwright install --with-deps --only-shell chromium
+      - name: Build test servers and UI
+        run: |
+          git config --global --add safe.directory ${GITHUB_WORKSPACE}
+          ant -f ContestModel/build.xml jar
+          ant -f CDS/build.xml build
+          ant -f PhotoImporter/build.xml web
+      - name: Check and test UI
+        working-directory: PhotoImporter/ui
+        run: |
+          pnpm check
+          pnpm test
+          pnpm test:e2e
+      - uses: actions/upload-artifact@v7.0.2
+        if: failure()
+        with:
+          name: photo-ui-test-results
+          path: |
+            slask/codex/photo-ui-playwright/results/
+            slask/codex/photo-ui-playwright/report/
+          retention-days: 7
   push-release:
     runs-on: ubuntu-26.04
     container: ghcr.io/icpctools/website
-    needs: build
+    needs: [build, photo-ui-tests]
     if: github.ref == 'refs/heads/main'
     steps:
       - uses: actions/checkout@v7.0.1
