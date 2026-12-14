@@ -3,11 +3,14 @@ package org.icpc.tools.presentation.contest.internal.presentations.photobooth;
 /**
  * Fixed countdown and clip lengths for this iteration. Change the constants to retune them.
  * The number shown counts down to 0: 10 for the first second, then 9, through 1, and 0 at the
- * capture instant.
+ * capture instant. A clip file starts {@link #CLIP_PREROLL_MS} before that instant and continues
+ * for {@link #CLIP_MS} after it. The number is drawn on the preview and is not in the file.
  */
 public final class PhotoboothCountdown {
 	public static final long COUNTDOWN_MS = 10_000L;
 	public static final long CLIP_MS = 10_000L;
+	/** How long before countdown zero a clip starts recording. */
+	public static final long CLIP_PREROLL_MS = 3_000L;
 	public static final long FLASH_MS = 200L;
 	public static final long ZERO_HOLD_MS = 400L;
 	/** A timestamp this far in the past is ignored. A slightly late one still fires. */
@@ -46,6 +49,16 @@ public final class PhotoboothCountdown {
 			captureAt = nowMs;
 		}
 		return new Request(kind, captureAt);
+	}
+
+	/** Wall time when a clip file starts, taken from the scheduled capture instant. */
+	public static long clipRecordStartMs(long captureAtMs) {
+		return captureAtMs - CLIP_PREROLL_MS;
+	}
+
+	/** Wall time when a clip file stops: the clip length after countdown zero. */
+	public static long clipRecordStopMs(long captureAtMs) {
+		return captureAtMs + CLIP_MS;
 	}
 
 	public static Integer displayedSecond(long nowMs, long captureAtMs) {
