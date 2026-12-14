@@ -36,6 +36,15 @@ import uk.co.caprica.vlcj.player.embedded.videosurface.callback.format.RV32Buffe
  * {@code dir:} says otherwise. The saved path is logged. Upload to the CDS is a later iteration.
  */
 public class PhotoboothPresentation extends Presentation {
+	/**
+	 * The CDS replays the stored property just after it creates the presentation. Wait that long
+	 * before flocking the default path, so a replayed {@code lock:} is the one that is acquired.
+	 */
+	private static final long REPLAYED_LOCK_WAIT_MS = 250L;
+
+	/** Path used the next time the camera is locked. A {@code lock:} while open is remembered here. */
+	private static volatile Path configuredLockPath;
+
 	private final PhotoboothController controller = new PhotoboothController();
 	private final Object frameLock = new Object();
 	private final Object wake = new Object();
@@ -45,6 +54,7 @@ public class PhotoboothPresentation extends Presentation {
 	private volatile boolean sourceChanged;
 	private volatile Path directory = PhotoboothFiles.defaultDirectory();
 	private volatile Path lockPath = CameraLock.defaultPath();
+	private volatile boolean startPlayer = true;
 	private volatile String status;
 	private volatile boolean running;
 	private volatile boolean closed;
@@ -63,6 +73,7 @@ public class PhotoboothPresentation extends Presentation {
 	@Override
 	public void init() {
 		running = true;
+		readLockPath();
 		Trace.trace(Trace.INFO, "Photobooth saving captures to " + directory);
 		worker = new Thread(this::loop, "Photobooth");
 		worker.setDaemon(true);
@@ -113,11 +124,7 @@ public class PhotoboothPresentation extends Presentation {
 			return;
 		}
 		if (parsed.action == Action.LOCK) {
-			if (lock == null) {
-				lockPath = Path.of(parsed.text);
-			} else {
-				Trace.trace(Trace.INFO, "Photobooth lock path changes the next time the presentation opens");
-			}
+			noteLockPath(Path.of(parsed.text));
 			return;
 		}
 		if (parsed.action == Action.CAPTURE) {
@@ -196,6 +203,8 @@ public class PhotoboothPresentation extends Presentation {
 
 	private void loop() {
 		try {
+			awaitReplayedLockPath();
+			readLockPath();
 			while (running) {
 				ensureCamera();
 				applySource();
@@ -240,6 +249,7 @@ public class PhotoboothPresentation extends Presentation {
 		}
 		nextCameraAttempt = now + 1000L;
 		if (lock == null) {
+			readLockPath();
 			try {
 				lock = CameraLock.tryAcquire(lockPath);
 			} catch (IOException e) {
@@ -258,7 +268,57 @@ public class PhotoboothPresentation extends Presentation {
 			loggedWait = false;
 			Trace.trace(Trace.INFO, "Photobooth locked " + lockPath);
 		}
+		if (!startPlayer) {
+			return;
+		}
 		openPlayer();
+	}
+
+	private void noteLockPath(Path path) {
+		configuredLockPath = path;
+		if (lock == null) {
+			lockPath = path;
+			wake();
+		} else {
+			Trace.trace(Trace.INFO, "Photobooth lock path changes the next time the presentation opens");
+		}
+	}
+
+	/** Copy a {@code lock:} received before this open onto the path that flock will use. */
+	private void readLockPath() {
+		if (lock != null) {
+			return;
+		}
+		Path configured = configuredLockPath;
+		if (configured != null) {
+			lockPath = configured;
+		}
+	}
+
+	/**
+	 * {@code init} runs on the client thread, which then delivers the replayed property. Stay off
+	 * the lock file until that property has been read, or until the wait expires.
+	 */
+	private void awaitReplayedLockPath() {
+		if (configuredLockPath != null) {
+			return;
+		}
+		long deadline = System.nanoTime() + REPLAYED_LOCK_WAIT_MS * 1_000_000L;
+		synchronized (wake) {
+			while (running && configuredLockPath == null && System.nanoTime() < deadline) {
+				long remainingMs = (deadline - System.nanoTime()) / 1_000_000L;
+				if (remainingMs <= 0L) {
+					return;
+				}
+				try {
+					wake.wait(remainingMs);
+				} catch (InterruptedException e) {
+					if (!running) {
+						return;
+					}
+				}
+			}
+		}
 	}
 
 	private void openPlayer() {
@@ -530,5 +590,13 @@ public class PhotoboothPresentation extends Presentation {
 
 	Path cameraLockPath() {
 		return lockPath;
+	}
+
+	void setStartPlayer(boolean start) {
+		startPlayer = start;
+	}
+
+	static void resetConfiguredLockPath() {
+		configuredLockPath = null;
 	}
 }
