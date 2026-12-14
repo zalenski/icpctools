@@ -2,13 +2,19 @@ package org.icpc.tools.presentation.contest.internal.presentations.photobooth;
 
 /**
  * The webcam stream published while this presentation owns the camera. It is the same kind of
- * stream the team machines already send for the CDS to pull: H.264 in an HTTP MPEG-TS on port
- * 8080. Audio is left off so a camera or test pattern without an audio device still plays.
+ * stream the team machines already send for the CDS to pull: H.264 in an HTTP MPEG-TS on
+ * {@link #PORT}. Audio is left off so a camera or test pattern without an audio device still plays.
  * The preview is the {@code display} duplicate, so the callback surface still receives full
  * frames. A clip adds a second x264 transcode, written to a file for the recorded interval.
  */
 public final class PhotoboothStream {
-	public static final int PORT = 8080;
+	/**
+	 * HTTP MPEG-TS preview stream. It is meant to interoperate with streaming done outside this
+	 * presentation (for example the existing stream started from Ansible), so this port has to
+	 * match the port that stream actually uses. Handing the camera and the port from one to the
+	 * other (releasing the lock, stopping, and starting the other stream) is not implemented yet.
+	 */
+	public static final int PORT = 8554;
 
 	private PhotoboothStream() {
 	}

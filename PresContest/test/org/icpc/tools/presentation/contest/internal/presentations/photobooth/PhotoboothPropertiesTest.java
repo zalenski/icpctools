@@ -92,10 +92,10 @@ public class PhotoboothPropertiesTest {
 		assertTrue(sout.contains("mux=ts"));
 		assertTrue(sout.contains("dst=:" + PhotoboothStream.PORT));
 		assertTrue(sout.contains("dst=display"));
-		assertEquals(8080, PhotoboothStream.PORT);
+		assertEquals(8554, PhotoboothStream.PORT);
 
 		String clip = PhotoboothStream.sout("/tmp/photobooth-clip.ts");
-		assertEquals("#duplicate{dst=display,dst='transcode{venc=x264{keyint=15},vcodec=h264,vb=0,scale=0,fps=30}:http{mux=ts,dst=:8080}',dst='transcode{venc=x264{keyint=15},vcodec=h264,vb=0,scale=0,fps=30}:std{access=file,mux=ts,dst=\"/tmp/photobooth-clip.ts\"}'}",
+		assertEquals("#duplicate{dst=display,dst='transcode{venc=x264{keyint=15},vcodec=h264,vb=0,scale=0,fps=30}:http{mux=ts,dst=:8554}',dst='transcode{venc=x264{keyint=15},vcodec=h264,vb=0,scale=0,fps=30}:std{access=file,mux=ts,dst=\"/tmp/photobooth-clip.ts\"}'}",
 				clip);
 		assertTrue(PhotoboothStream.options(null)[0].startsWith(":sout="));
 		assertTrue(PhotoboothStream.repeats("file:///tmp/photobooth-test.mp4"));
@@ -106,7 +106,7 @@ public class PhotoboothPropertiesTest {
 	@Test
 	public void clipSoutQuotesAPathWithSpacesAndCommas() {
 		String clip = PhotoboothStream.sout("/home/Team Name/clip,1.ts");
-		assertEquals("#duplicate{dst=display,dst='transcode{venc=x264{keyint=15},vcodec=h264,vb=0,scale=0,fps=30}:http{mux=ts,dst=:8080}',dst='transcode{venc=x264{keyint=15},vcodec=h264,vb=0,scale=0,fps=30}:std{access=file,mux=ts,dst=\"/home/Team Name/clip,1.ts\"}'}",
+		assertEquals("#duplicate{dst=display,dst='transcode{venc=x264{keyint=15},vcodec=h264,vb=0,scale=0,fps=30}:http{mux=ts,dst=:8554}',dst='transcode{venc=x264{keyint=15},vcodec=h264,vb=0,scale=0,fps=30}:std{access=file,mux=ts,dst=\"/home/Team Name/clip,1.ts\"}'}",
 				clip);
 		String escaped = PhotoboothStream.sout("/tmp/a\"b\\c.ts");
 		assertTrue(escaped.contains("dst=\"/tmp/a\\\\\"b\\\\\\\\c.ts\""));
