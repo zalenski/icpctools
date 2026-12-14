@@ -11,10 +11,13 @@ import java.nio.IntBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.icpc.tools.contest.Trace;
-import org.icpc.tools.presentation.core.Presentation;
+import org.icpc.tools.presentation.contest.internal.ClientLauncher;
 import org.icpc.tools.presentation.contest.internal.ICPCFont;
+import org.icpc.tools.presentation.contest.internal.PresentationClient;
+import org.icpc.tools.presentation.core.Presentation;
 import org.icpc.tools.presentation.contest.internal.presentations.photobooth.PhotoboothController.Event;
 import org.icpc.tools.presentation.contest.internal.presentations.photobooth.PhotoboothCountdown.Request;
 import org.icpc.tools.presentation.contest.internal.presentations.photobooth.PhotoboothProperties.Action;
@@ -33,7 +36,8 @@ import uk.co.caprica.vlcj.player.embedded.videosurface.callback.format.RV32Buffe
  * publishing the HTTP MPEG-TS stream the CDS already pulls. A {@code photo} or {@code clip}
  * property schedules one capture. The countdown is drawn on the preview. A still turns the screen
  * white at the shutter. Photos and clips are saved under {@code ~/icpc-photobooth} unless
- * {@code dir:} says otherwise. The saved path is logged. Upload to the CDS is a later iteration.
+ * {@code dir:} says otherwise, then uploaded to the CDS. The saved path is logged. Uploading runs
+ * on its own thread.
  */
 public class PhotoboothPresentation extends Presentation {
 	private final PhotoboothController controller = new PhotoboothController();
@@ -44,6 +48,9 @@ public class PhotoboothPresentation extends Presentation {
 	private volatile String source = PhotoboothStream.defaultMrl();
 	private volatile boolean sourceChanged;
 	private volatile Path directory = PhotoboothFiles.defaultDirectory();
+	private volatile long uploadDelayMs;
+	private volatile String clientName;
+	private final AtomicInteger sequence = new AtomicInteger(1);
 	private final Path lockPath = CameraLock.defaultPath();
 	private volatile String status;
 	private volatile boolean running;
@@ -56,6 +63,8 @@ public class PhotoboothPresentation extends Presentation {
 	private int[] rgbBuffer;
 	private Path clipTarget;
 	private Path clipRecording;
+	/** Sequence already used in {@link #clipRecording}, so a rename keeps that number. */
+	private int clipSequence;
 	private Thread worker;
 	private long nextCameraAttempt;
 	private boolean loggedWait;
@@ -67,6 +76,11 @@ public class PhotoboothPresentation extends Presentation {
 		worker = new Thread(this::loop, "Photobooth");
 		worker.setDaemon(true);
 		worker.start();
+	}
+
+	@Override
+	public void aboutToShow() {
+		resetSequence();
 	}
 
 	@Override
@@ -110,6 +124,20 @@ public class PhotoboothPresentation extends Presentation {
 		if (parsed.action == Action.DIRECTORY) {
 			directory = Path.of(parsed.text);
 			Trace.trace(Trace.INFO, "Photobooth saving captures to " + directory);
+			return;
+		}
+		if (parsed.action == Action.NAME) {
+			clientName = parsed.text;
+			return;
+		}
+		if (parsed.action == Action.SESSION) {
+			resetSequence();
+			Trace.trace(Trace.INFO, "Photobooth sequence reset");
+			return;
+		}
+		if (parsed.action == Action.UPLOAD_DELAY) {
+			uploadDelayMs = Long.parseLong(parsed.text);
+			Trace.trace(Trace.INFO, "Photobooth upload delay " + uploadDelayMs + " ms");
 			return;
 		}
 		if (parsed.action == Action.CAPTURE) {
@@ -362,8 +390,8 @@ public class PhotoboothPresentation extends Presentation {
 			return;
 		}
 		try {
-			Path file = PhotoboothFiles.writeJpeg(directory, copy, now);
-			Trace.trace(Trace.USER, "Photobooth saved " + file.toAbsolutePath());
+			Path file = PhotoboothFiles.writeJpeg(directory.resolve(captureFileName(now, "jpg")), copy);
+			noteSaved(file);
 		} catch (IOException e) {
 			Trace.trace(Trace.ERROR, "Photobooth could not save a photo", e);
 		}
@@ -377,11 +405,11 @@ public class PhotoboothPresentation extends Presentation {
 		try {
 			Files.createDirectories(directory);
 			if (controller.hasPlannedFileTime()) {
-				clipTarget = PhotoboothFiles.unique(PhotoboothFiles.clip(directory, controller.fileEpochMs(now)));
+				clipTarget = PhotoboothFiles.unique(clipFile(controller.fileEpochMs(now), true));
 				clipRecording = clipTarget;
 			} else {
 				clipTarget = null;
-				clipRecording = PhotoboothFiles.unique(PhotoboothFiles.clip(directory, now));
+				clipRecording = PhotoboothFiles.unique(clipFile(now, true));
 			}
 		} catch (IOException e) {
 			Trace.trace(Trace.ERROR, "Photobooth could not prepare a clip file", e);
@@ -406,7 +434,7 @@ public class PhotoboothPresentation extends Presentation {
 		if (clipTarget == null && clipRecording != null) {
 			long taken = controller.fileEpochMs(PhotoboothClock.nowMs());
 			try {
-				Path desired = PhotoboothFiles.clip(directory, taken);
+				Path desired = clipFile(taken, false);
 				if (desired.equals(clipRecording)) {
 					clipTarget = clipRecording;
 				} else {
@@ -425,7 +453,7 @@ public class PhotoboothPresentation extends Presentation {
 			}
 		}
 		if (saved != null) {
-			Trace.trace(Trace.USER, "Photobooth saved " + saved.toAbsolutePath());
+			noteSaved(saved);
 		}
 		applySource();
 	}
@@ -504,7 +532,7 @@ public class PhotoboothPresentation extends Presentation {
 			}
 		}
 		if (saved != null) {
-			Trace.trace(Trace.USER, "Photobooth saved " + saved.toAbsolutePath());
+			noteSaved(saved);
 		}
 	}
 
@@ -558,5 +586,51 @@ public class PhotoboothPresentation extends Presentation {
 
 	Path cameraLockPath() {
 		return lockPath;
+	}
+
+	long uploadDelayMs() {
+		return uploadDelayMs;
+	}
+
+	int nextSequence() {
+		return sequence.getAndIncrement();
+	}
+
+	void resetSequence() {
+		sequence.set(1);
+	}
+
+	String captureFileName(long epochMs, String extension) {
+		return PhotoboothFiles.captureName(epochMs, sequence.getAndIncrement(), clientId(), extension);
+	}
+
+	/** A clip path. {@code allocate} takes the next sequence; a later call reuses it. */
+	private Path clipFile(long epochMs, boolean allocate) {
+		if (allocate) {
+			clipSequence = nextSequence();
+		}
+		return directory.resolve(PhotoboothFiles.captureName(epochMs, clipSequence, clientId(), "ts"));
+	}
+
+	private String clientId() {
+		PresentationClient client = ClientLauncher.getInstance();
+		if (client != null) {
+			String id = client.getClientId();
+			if (id != null && !id.trim().isEmpty()) {
+				return id;
+			}
+		}
+		if (clientName != null && !clientName.isEmpty()) {
+			return clientName;
+		}
+		return "client";
+	}
+
+	private void noteSaved(Path file) {
+		if (file == null) {
+			return;
+		}
+		Trace.trace(Trace.USER, "Photobooth saved " + file.toAbsolutePath());
+		PhotoboothUploads.submit(file, uploadDelayMs);
 	}
 }
