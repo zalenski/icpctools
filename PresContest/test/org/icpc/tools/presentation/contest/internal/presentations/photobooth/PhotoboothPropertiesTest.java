@@ -1,25 +1,16 @@
 package org.icpc.tools.presentation.contest.internal.presentations.photobooth;
 
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 
-import org.junit.After;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
 
 public class PhotoboothPropertiesTest {
-	@After
-	public void clearLockPath() {
-		PhotoboothPresentation.resetConfiguredLockPath();
-	}
-
 	@Test
 	public void captureWithoutATimestampStartsImmediately() {
 		PhotoboothProperties.Parsed photo = PhotoboothProperties.parse("photo");
@@ -57,10 +48,11 @@ public class PhotoboothPropertiesTest {
 		assertEquals(PhotoboothProperties.Action.IGNORED, PhotoboothProperties.parse("preview:maybe").action);
 		assertEquals(PhotoboothProperties.Action.IGNORED, PhotoboothProperties.parse("source:").action);
 		assertEquals(PhotoboothProperties.Action.IGNORED, PhotoboothProperties.parse("dir:").action);
+		assertEquals(PhotoboothProperties.Action.IGNORED, PhotoboothProperties.parse("lock:/tmp/other.lock").action);
 	}
 
 	@Test
-	public void previewSourceDirectoryAndLock() {
+	public void previewSourceAndDirectory() {
 		assertTrue(PhotoboothProperties.parse("preview:on").preview.booleanValue());
 		assertTrue(PhotoboothProperties.parse("preview:TRUE").preview.booleanValue());
 		assertFalse(PhotoboothProperties.parse("preview:off").preview.booleanValue());
@@ -69,7 +61,6 @@ public class PhotoboothPropertiesTest {
 		assertEquals("udp://@127.0.0.1:5000", PhotoboothProperties.parse("source:udp://@127.0.0.1:5000").text);
 		assertEquals("v4l2:///dev/video2", PhotoboothProperties.parse("source:v4l2:///dev/video2").text);
 		assertEquals("/tmp/photobooth", PhotoboothProperties.parse("dir:/tmp/photobooth").text);
-		assertEquals("/tmp/custom.lock", PhotoboothProperties.parse("lock:/tmp/custom.lock").text);
 	}
 
 	@Test
@@ -88,67 +79,9 @@ public class PhotoboothPropertiesTest {
 		assertEquals("file:///tmp/photobooth-test.mp4", presentation.source());
 		presentation.setProperty("dir:/tmp/photobooth-out");
 		assertEquals(Path.of("/tmp/photobooth-out"), presentation.directory());
-		presentation.setProperty("lock:/tmp/custom-camera.lock");
-		assertEquals(Path.of("/tmp/custom-camera.lock"), presentation.cameraLockPath());
 		presentation.setProperty("photo:not-a-time");
-		assertEquals(Path.of("/tmp/custom-camera.lock"), presentation.cameraLockPath());
-	}
-
-	@Test
-	public void replayedLockPathIsTakenBeforeTheCameraAndALaterPathOnTheNextOpen() throws Exception {
-		Path dir = Files.createTempDirectory("photobooth-lock-path");
-		Path first = dir.resolve("other.lock");
-		Path second = dir.resolve("next.lock");
-		PhotoboothPresentation.resetConfiguredLockPath();
-		PhotoboothPresentation presentation = new PhotoboothPresentation();
-		PhotoboothPresentation next = null;
-		presentation.setStartPlayer(false);
-		try {
-			presentation.init();
-			presentation.setProperty("lock:" + first.toAbsolutePath());
-			assertEquals(first.toAbsolutePath(), presentation.cameraLockPath().toAbsolutePath());
-			waitUntilHeld(first);
-
-			presentation.setProperty("lock:" + second.toAbsolutePath());
-			assertEquals(first.toAbsolutePath(), presentation.cameraLockPath().toAbsolutePath());
-			CameraLock notYet = CameraLock.tryAcquire(second);
-			assertNotNull(notYet);
-			notYet.close();
-
-			presentation.dispose();
-			presentation = null;
-
-			next = new PhotoboothPresentation();
-			next.setStartPlayer(false);
-			next.init();
-			assertEquals(second.toAbsolutePath(), next.cameraLockPath().toAbsolutePath());
-			waitUntilHeld(second);
-		} finally {
-			if (presentation != null) {
-				presentation.dispose();
-			}
-			if (next != null) {
-				next.dispose();
-			}
-			Files.deleteIfExists(first);
-			Files.deleteIfExists(second);
-			Files.deleteIfExists(dir);
-		}
-	}
-
-	private static void waitUntilHeld(Path path) throws Exception {
-		long deadline = System.currentTimeMillis() + 5000L;
-		while (System.currentTimeMillis() < deadline) {
-			if (Files.exists(path)) {
-				CameraLock probe = CameraLock.tryAcquire(path);
-				if (probe == null) {
-					return;
-				}
-				probe.close();
-			}
-			Thread.sleep(20L);
-		}
-		fail("camera lock was not taken on " + path);
+		assertEquals(Path.of("/tmp/photobooth-out"), presentation.directory());
+		assertEquals(CameraLock.defaultPath(), presentation.cameraLockPath());
 	}
 
 	@Test

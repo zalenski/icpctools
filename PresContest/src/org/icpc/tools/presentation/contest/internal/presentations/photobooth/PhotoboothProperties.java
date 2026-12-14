@@ -14,11 +14,10 @@ import org.icpc.tools.presentation.contest.internal.presentations.photobooth.Pho
  * starts immediately. A timestamp is the capture instant (epoch milliseconds, epoch seconds, or
  * an ISO-8601 time). {@code preview:on} and {@code preview:off} control idle preview drawing.
  * {@code source:} replaces the capture MRL. {@code dir:} is the local save directory.
- * {@code lock:} is the camera lock file.
  */
 public final class PhotoboothProperties {
 	public enum Action {
-		IGNORED, CAPTURE, PREVIEW, SOURCE, DIRECTORY, LOCK
+		IGNORED, CAPTURE, PREVIEW, SOURCE, DIRECTORY
 	}
 
 	public static final class Parsed {
@@ -104,13 +103,6 @@ public final class PhotoboothProperties {
 				return Parsed.ignored();
 			}
 			return Parsed.text(Action.DIRECTORY, rest);
-		}
-		if (lower.startsWith("lock:")) {
-			String rest = text.substring("lock:".length()).trim();
-			if (rest.isEmpty()) {
-				return Parsed.ignored();
-			}
-			return Parsed.text(Action.LOCK, rest);
 		}
 		return Parsed.ignored();
 	}

@@ -16,24 +16,26 @@ import static org.junit.Assert.assertTrue;
 
 public class CameraLockTest {
 	@Test
-	public void defaultLockFileIsStable() {
-		if (CameraLock.windows()) {
-			assertTrue(CameraLock.defaultPath().getFileName().toString().equals("icpc-camera.lock"));
-		} else {
-			assertEquals(Path.of("/tmp/icpc-camera.lock"), CameraLock.defaultPath());
-		}
+	public void defaultLockFileIsInTheWorkingDirectory() {
+		Path path = CameraLock.defaultPath();
+		assertEquals(CameraLock.FILE_NAME, path.getFileName().toString());
+		assertEquals(Path.of(System.getProperty("user.dir")), path.getParent());
 	}
 
 	@Test
 	public void flockIsCreatedImmediatelyAndIsExclusive() throws Exception {
 		Path dir = Files.createTempDirectory("photobooth-flock");
-		Path path = dir.resolve("nested").resolve("camera.lock");
-		assertTrue(!Files.exists(path));
-
-		long started = System.nanoTime();
-		CameraLock first = CameraLock.tryAcquireFlock(path);
-		long elapsedMs = (System.nanoTime() - started) / 1_000_000L;
+		String previousDir = System.getProperty("user.dir");
+		System.setProperty("user.dir", dir.toAbsolutePath().toString());
+		CameraLock first = null;
 		try {
+			Path path = CameraLock.defaultPath();
+			assertEquals(dir.toAbsolutePath().resolve(CameraLock.FILE_NAME), path);
+			assertTrue(!Files.exists(path));
+
+			long started = System.nanoTime();
+			first = CameraLock.tryAcquireFlock(path);
+			long elapsedMs = (System.nanoTime() - started) / 1_000_000L;
 			assertNotNull(first);
 			assertTrue(Files.isRegularFile(path));
 			assertTrue("lock waited " + elapsedMs + "ms", elapsedMs < 1000L);
@@ -51,24 +53,28 @@ public class CameraLockTest {
 			if (first != null) {
 				first.close();
 			}
+			System.setProperty("user.dir", previousDir);
 		}
 
+		Path path = dir.resolve(CameraLock.FILE_NAME);
 		Process free = new ProcessBuilder("flock", "-n", path.toString(), "-c", "true").start();
 		assertTrue(free.waitFor(5, TimeUnit.SECONDS));
 		assertEquals(0, free.exitValue());
-		CameraLock again = CameraLock.tryAcquire(path);
+		CameraLock again = CameraLock.tryAcquireFlock(path);
 		try {
 			assertNotNull(again);
 		} finally {
 			if (again != null) {
 				again.close();
 			}
+			Files.deleteIfExists(path);
+			Files.deleteIfExists(dir);
 		}
 	}
 
 	@Test
 	public void plainFileLockIsExclusive() throws Exception {
-		Path path = Files.createTempDirectory("photobooth-filelock").resolve("camera.lock");
+		Path path = Files.createTempDirectory("photobooth-filelock").resolve(CameraLock.FILE_NAME);
 		CameraLock first = CameraLock.tryAcquireFile(path);
 		try {
 			assertNotNull(first);

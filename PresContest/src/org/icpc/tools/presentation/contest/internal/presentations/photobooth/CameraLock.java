@@ -23,9 +23,10 @@ import java.nio.file.StandardOpenOption;
  * file so ordinary streaming can resume.
  * <p>
  * Windows has no {@code flock(2)}. There the same path is held with a {@link FileLock}.
- * The default path is {@code /tmp/icpc-camera.lock} (or the temp directory on Windows).
+ * The file is {@value #FILE_NAME} in the client working directory ({@code user.dir}).
  */
 public final class CameraLock implements AutoCloseable {
+	public static final String FILE_NAME = "photobooth.camera.lock";
 	static final int LOCK_EX = 2;
 	static final int LOCK_NB = 4;
 	static final int LOCK_UN = 8;
@@ -57,10 +58,7 @@ public final class CameraLock implements AutoCloseable {
 	}
 
 	public static Path defaultPath() {
-		if (windows()) {
-			return Path.of(System.getProperty("java.io.tmpdir"), "icpc-camera.lock");
-		}
-		return Path.of("/tmp/icpc-camera.lock");
+		return Path.of(System.getProperty("user.dir"), FILE_NAME);
 	}
 
 	/** @return the lock, or null when another process already holds it */
