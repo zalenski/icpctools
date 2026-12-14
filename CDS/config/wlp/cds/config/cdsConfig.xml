@@ -1,4 +1,5 @@
 <cds>
+  <!-- Optional photobooth="/path" stores captures somewhere other than photobooth/ next to present/. -->
   <!-- Configure your local contest and data folder (used to find or store config files, resources, etc.) -->
   <contest path="/home/myuser/contests/test" recordReactions="false">
     <!-- Configure your CCS via REST -->

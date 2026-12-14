@@ -16,10 +16,13 @@ import org.icpc.tools.presentation.contest.internal.presentations.photobooth.Pho
  * a full countdown runs from now instead. {@code preview:on} and {@code preview:off} control idle
  * preview drawing.
  * {@code source:} replaces the capture MRL. {@code dir:} is the local save directory.
+ * {@code upload_delay:} is how long to wait, in milliseconds, before uploading a new file.
+ * {@code session} resets the capture sequence. {@code name:} is the client id the CDS already
+ * knows.
  */
 public final class PhotoboothProperties {
 	public enum Action {
-		IGNORED, CAPTURE, PREVIEW, SOURCE, DIRECTORY
+		IGNORED, CAPTURE, PREVIEW, SOURCE, DIRECTORY, UPLOAD_DELAY, SESSION, NAME
 	}
 
 	public static final class Parsed {
@@ -106,7 +109,46 @@ public final class PhotoboothProperties {
 			}
 			return Parsed.text(Action.DIRECTORY, rest);
 		}
+		if (lower.equals("session") || lower.startsWith("session:")) {
+			String rest = "";
+			if (lower.startsWith("session:")) {
+				rest = text.substring(text.indexOf(':') + 1).trim();
+			}
+			return Parsed.text(Action.SESSION, rest);
+		}
+		if (lower.startsWith("upload_delay:")) {
+			String rest = text.substring(text.indexOf(':') + 1).trim();
+			if (!digits(rest)) {
+				return Parsed.ignored();
+			}
+			try {
+				long ms = Long.parseLong(rest);
+				return Parsed.text(Action.UPLOAD_DELAY, Long.toString(ms));
+			} catch (NumberFormatException e) {
+				return Parsed.ignored();
+			}
+		}
+		if (lower.startsWith("name:")) {
+			String rest = text.substring(text.indexOf(':') + 1).trim();
+			if (rest.isEmpty()) {
+				return Parsed.ignored();
+			}
+			return Parsed.text(Action.NAME, rest);
+		}
 		return Parsed.ignored();
+	}
+
+	private static boolean digits(String text) {
+		if (text.isEmpty()) {
+			return false;
+		}
+		for (int i = 0; i < text.length(); i++) {
+			char ch = text.charAt(i);
+			if (ch < '0' || ch > '9') {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	/**

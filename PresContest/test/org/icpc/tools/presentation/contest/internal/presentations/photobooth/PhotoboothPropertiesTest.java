@@ -3,6 +3,7 @@ package org.icpc.tools.presentation.contest.internal.presentations.photobooth;
 import java.nio.file.Path;
 import java.time.Instant;
 
+import org.icpc.tools.presentation.contest.internal.ClientLauncher;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
@@ -49,6 +50,25 @@ public class PhotoboothPropertiesTest {
 		assertEquals(PhotoboothProperties.Action.IGNORED, PhotoboothProperties.parse("source:").action);
 		assertEquals(PhotoboothProperties.Action.IGNORED, PhotoboothProperties.parse("dir:").action);
 		assertEquals(PhotoboothProperties.Action.IGNORED, PhotoboothProperties.parse("lock:/tmp/other.lock").action);
+		assertEquals(PhotoboothProperties.Action.IGNORED, PhotoboothProperties.parse("upload_delay:").action);
+		assertEquals(PhotoboothProperties.Action.IGNORED, PhotoboothProperties.parse("upload_delay:soon").action);
+		assertEquals(PhotoboothProperties.Action.IGNORED, PhotoboothProperties.parse("upload_delay:-1").action);
+		assertEquals(PhotoboothProperties.Action.IGNORED, PhotoboothProperties.parse("name:").action);
+	}
+
+	@Test
+	public void sessionResetsOnlyTheSequenceAndUploadDelayIsMilliseconds() {
+		PhotoboothProperties.Parsed session = PhotoboothProperties.parse("session:ceremony");
+		assertEquals(PhotoboothProperties.Action.SESSION, session.action);
+		assertEquals("ceremony", session.text);
+		assertEquals(PhotoboothProperties.Action.SESSION, PhotoboothProperties.parse("session").action);
+		assertEquals("", PhotoboothProperties.parse("  Session ").text);
+
+		PhotoboothProperties.Parsed delay = PhotoboothProperties.parse("upload_delay:2500");
+		assertEquals(PhotoboothProperties.Action.UPLOAD_DELAY, delay.action);
+		assertEquals("2500", delay.text);
+		assertEquals("0", PhotoboothProperties.parse("upload_delay:0").text);
+		assertEquals("client12", PhotoboothProperties.parse("name:client12").text);
 	}
 
 	@Test
@@ -82,6 +102,25 @@ public class PhotoboothPropertiesTest {
 		presentation.setProperty("photo:not-a-time");
 		assertEquals(Path.of("/tmp/photobooth-out"), presentation.directory());
 		assertEquals(CameraLock.defaultPath(), presentation.cameraLockPath());
+		assertNull(ClientLauncher.getInstance());
+
+		presentation.setProperty("name:client12");
+		presentation.setProperty("upload_delay:2500");
+		assertEquals(2500L, presentation.uploadDelayMs());
+		presentation.setProperty("upload_delay:nope");
+		assertEquals(2500L, presentation.uploadDelayMs());
+
+		long millis = Instant.parse("2026-12-02T21:52:45.370Z").toEpochMilli();
+		String first = presentation.captureFileName(millis, "jpg");
+		String second = presentation.captureFileName(millis, "ts");
+		assertTrue(first.endsWith("_001_client12.jpg"));
+		assertTrue(first.startsWith("20261202T215245.370Z_"));
+		assertTrue(second.endsWith("_002_client12.ts"));
+		presentation.setProperty("session");
+		assertTrue(presentation.captureFileName(millis, "jpg").endsWith("_001_client12.jpg"));
+		presentation.aboutToShow();
+		assertTrue(presentation.captureFileName(millis, "jpg").endsWith("_001_client12.jpg"));
+		assertEquals(2, presentation.nextSequence());
 	}
 
 	@Test
